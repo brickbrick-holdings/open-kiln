@@ -1,5 +1,37 @@
 """Map a conservative JSON Schema subset to the strict OpenAI wire format."""
 from copy import deepcopy
+from jsonschema import Draft202012Validator
+from referencing import Registry, Resource
+from referencing.exceptions import Unresolvable
+from referencing.jsonschema import DRAFT202012
+
+
+def output_validator(schema):
+    """Compile a self-contained output schema before accepting a workflow or calling a provider."""
+    Draft202012Validator.check_schema(schema)
+    registry = Registry()
+    root = DRAFT202012.create_resource(schema)
+    pending = [(root, registry.resolver_with_root(root))]
+    seen = set()
+    while pending:
+        resource, resolver = pending.pop()
+        node = resource.contents
+        if isinstance(node, bool) or id(node) in seen:
+            continue
+        seen.add(id(node))
+        for keyword in ('$ref', '$dynamicRef', '$recursiveRef'):
+            if keyword in node:
+                try:
+                    resolved = resolver.lookup(node[keyword])
+                except Unresolvable:
+                    raise ValueError('AI schema references must resolve within the supplied schema') from None
+                if not isinstance(resolved.contents, (dict, bool)):
+                    raise ValueError('AI schema reference must identify a schema')
+                target = Resource.from_contents(resolved.contents, default_specification=DRAFT202012)
+                pending.append((target, resolved.resolver))
+        for child in resource.subresources():
+            pending.append((child, resolver.in_subresource(child)))
+    return Draft202012Validator(schema, registry=registry)
 
 
 def openai_schema(schema):
@@ -38,21 +70,20 @@ def openai_schema(schema):
     return True, wire
 
 
-def omit_optional_nulls(value, schema, root):
+def omit_optional_nulls(value, schema, validator):
     """Restore absent optional properties encoded as null for strict wire validation."""
-    from jsonschema import Draft202012Validator
     if '$ref' in schema:
         key = schema['$ref'].removeprefix('#/$defs/')
-        schema = root.get('$defs', {}).get(key, schema)
+        schema = validator.schema.get('$defs', {}).get(key, schema)
     if isinstance(value, dict):
         props = schema.get('properties', {})
         result = {}
         for key, item in value.items():
             field = props.get(key, {})
-            if item is None and key not in schema.get('required', []) and not Draft202012Validator(root).evolve(schema=field).is_valid(None):
+            if item is None and key not in schema.get('required', []) and not validator.evolve(schema=field).is_valid(None):
                 continue
-            result[key] = omit_optional_nulls(item, field, root)
+            result[key] = omit_optional_nulls(item, field, validator)
         return result
     if isinstance(value, list):
-        return [omit_optional_nulls(item, schema.get('items', {}), root) for item in value]
+        return [omit_optional_nulls(item, schema.get('items', {}), validator) for item in value]
     return value

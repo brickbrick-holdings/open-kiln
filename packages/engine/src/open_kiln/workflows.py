@@ -10,7 +10,7 @@ import traceback
 import platform
 import duckdb
 from collections import Counter, defaultdict
-from jsonschema import Draft202012Validator
+from .structured import output_validator
 from .ingestion import schema, schema_diff
 from .security import check_url, request_json
 from .storage import now, uid, dumps
@@ -187,7 +187,7 @@ class Workflows:
                 self.store.get('type', cfg['object_type_id'], w)
             if typ in ('ai_extract', 'ai_enrich'):
                 try:
-                    Draft202012Validator.check_schema(cfg['output_schema'])
+                    output_validator(cfg['output_schema'])
                 except Exception:
                     raise ValueError('Invalid AI JSON Schema') from None
                 if cfg['output_schema'].get('type') != 'object' or '_lineage' in cfg['output_schema'].get('properties', {}):
