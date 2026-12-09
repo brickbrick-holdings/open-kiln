@@ -1,0 +1,30 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Open Kiln",
+  "version": "0.1.0",
+  "identifier": "com.brickbrick.openkiln",
+  "build": {
+    "beforeDevCommand": "pnpm --filter @open-kiln/web dev --host 127.0.0.1",
+    "devUrl": "http://127.0.0.1:5173",
+    "beforeBuildCommand": "pnpm --filter @open-kiln/web build",
+    "frontendDist": "../../web/dist"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [{"label":"main","title":"Open Kiln — Brick & Brick","width":1440,"height":940,"minWidth":960,"minHeight":640}],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' asset: http://asset.localhost data:; font-src 'self' data:; connect-src ipc: http://ipc.localhost http://127.0.0.1:*"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "externalBin": ["binaries/open-kiln-engine"],
+    "icon": ["icons/32x32.png","icons/128x128.png","icons/128x128@2x.png","icons/icon.icns","icons/icon.ico"],
+    "category": "Productivity",
+    "shortDescription": "Local operational ontology and workflow workbench",
+    "publisher": "Brick & Brick",
+    "copyright": "Copyright Brick & Brick. Apache-2.0.",
+    "windows": {"nsis":{"installMode":"currentUser"}}
+  }
+}

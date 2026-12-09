@@ -1,0 +1,6 @@
+id,client_id,amount,days_overdue,status,notes,classification,confidence,needs_review
+invoice-001,client-001,2400,45,open,Client requested the receipt and can pay this week,,,
+invoice-002,client-001,850,12,open,Routine monthly retainer,,,
+invoice-003,client-002,3700,62,disputed,Client disputes the scope and needs a revised statement,,,
+invoice-004,client-003,1200,0,paid,Paid in full on receipt,,,
+invoice-005,client-003,650,35,open,Client asked for an urgent call about the late balance,,,

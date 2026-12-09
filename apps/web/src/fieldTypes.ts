@@ -1,0 +1,1 @@
+export const inferredPropertyType=(type:string)=>/bool/i.test(type)?'boolean':/int|long/i.test(type)?'integer':/number|double|float|decimal|numeric|real/i.test(type)?'number':/date|timestamp/i.test(type)?'date':'string';

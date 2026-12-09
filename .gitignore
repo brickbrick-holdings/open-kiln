@@ -17,5 +17,8 @@ build/
 .open-kiln/
 output/
 *.log
+*.tsbuildinfo
+.DS_Store
+Thumbs.db
 apps/desktop/src-tauri/binaries/*
 !apps/desktop/src-tauri/binaries/.gitkeep

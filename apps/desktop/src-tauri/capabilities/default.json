@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main-window",
+  "description": "Local workbench window; engine lifecycle stays in Rust.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

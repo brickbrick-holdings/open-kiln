@@ -1,0 +1,29 @@
+[package]
+name = "open-kiln-desktop"
+version = "0.1.0"
+description = "Open Kiln local operational workbench"
+authors = ["Brick & Brick"]
+edition = "2021"
+license = "Apache-2.0"
+rust-version = "1.85"
+
+[lib]
+name = "open_kiln_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-shell = "2.6"
+tauri-plugin-single-instance = "2"
+serde = { version = "1", features = ["derive"] }
+rand = "0.8"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+tokio = { version = "1", features = ["time"] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+strip = true

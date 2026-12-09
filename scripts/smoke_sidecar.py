@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""Exercise a real frozen engine in a temporary workspace, then kill its process tree."""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import secrets
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+
+from dev import stop
+
+
+def main() -> None:
+    executable = Path(sys.argv[1]).resolve(strict=True)
+    token = secrets.token_urlsafe(32)
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+    base = f"http://127.0.0.1:{port}/api/v1"
+
+    def request(method: str, path: str, body=None, authenticated=True):
+        headers = {"Accept": "application/json"}
+        if authenticated:
+            headers["Authorization"] = f"Bearer {token}"
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+        with urlopen(Request(base + path, method=method, headers=headers, data=json.dumps(body).encode() if body is not None else None), timeout=30) as response:
+            return json.load(response)
+
+    options = {"creationflags": subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
+    with tempfile.TemporaryDirectory(prefix="open-kiln-smoke-") as directory:
+        log_path = Path(directory) / "engine.log"
+        with log_path.open("w", encoding="utf-8") as log:
+            child = subprocess.Popen([str(executable), "--host", "127.0.0.1", "--port", str(port), "--data-dir", str(Path(directory) / "data")], env=dict(os.environ, OPEN_KILN_TOKEN=token, OPEN_KILN_DATA_DIR=str(Path(directory) / "data"), OPEN_KILN_WEB_DIR=""), cwd=directory, stdout=log, stderr=subprocess.STDOUT, **options)
+            try:
+                deadline = time.monotonic() + 90
+                while time.monotonic() < deadline:
+                    if child.poll() is not None:
+                        raise RuntimeError(f"Frozen engine exited ({child.returncode})")
+                    try:
+                        if request("GET", "/health")["status"] == "ok":
+                            break
+                    except (URLError, TimeoutError):
+                        time.sleep(0.25)
+                else:
+                    raise RuntimeError("Frozen engine never became healthy")
+                try:
+                    request("GET", "/workspaces", authenticated=False)
+                except HTTPError as error:
+                    assert error.code == 401, f"Wrong unauthenticated status: {error.code}"
+                else:
+                    raise AssertionError("Engine allowed unauthenticated workspace access")
+                workspace = request("POST", "/workspaces", {"name": "Frozen runtime verification"})["id"]
+                prefix = f"/workspaces/{workspace}"
+                dataset = request("POST", prefix + "/ingest/rows", {"name": "Smoke invoices", "primary_key": "id", "rows": [{"id":"A", "balance":5}, {"id":"B", "balance":0}]})
+                workflow = request("POST", prefix + "/workflows", {"name":"Unpaid invoices", "dataset_id":dataset["id"], "nodes":[{"id":"positive","type":"filter","label":"Positive balance","inputs":[],"config":{"column":"balance","operator":"gt","value":0}}]})
+                run = request("POST", prefix + f'/workflows/{workflow["id"]}/run', {})
+                assert run["status"] == "completed", run.get("error")
+                assert run["steps"][-1]["output_count"] == 1, run
+                replay = request("POST", prefix + f'/runs/{run["id"]}/replay', {})
+                assert replay["status"] == "completed", replay.get("error")
+                object_type = request("POST", prefix + "/ontology/types", {"name":"Invoice", "dataset_id":dataset["id"], "primary_key":"id", "properties":[{"name":"id","source_column":"id","type":"string","required":True},{"name":"balance","source_column":"balance","type":"number"}]})
+                action = request("POST", prefix + "/ontology/actions", {"name":"Adjust balance","object_type_id":object_type["id"],"kind":"update","config":{"allowed_properties":["balance"]}})
+                receipt = request("POST", prefix + f'/actions/{action["id"]}/execute', {"record_id":"A","parameters":{"balance":8}})
+                assert receipt["status"] == "completed", receipt
+                sample = request("POST", prefix + "/seed", {})
+                assert sample["datasets"], "Frozen runtime did not include sample files"
+                ai_flow = next(flow for flow in sample["workflows"] if any(node["type"] == "ai_classify" for node in flow["nodes"]))
+                assert ai_flow["nodes"][-1]["type"] == "write_ontology", "Sample AI workflow is not connected to ontology"
+                review = next(view for view in request("GET", prefix + "/views") if view["kind"] == "review")
+                assert request("GET", prefix + f'/views/{review["id"]}/rows')["total"] == 0, "Sample review queue contains fabricated initial AI results"
+                ontology = request("GET", prefix + "/ontology")
+                assert any("approve" in action["name"].lower() and action["kind"] == "update" for action in ontology["actions"]), "Sample review queue has no approval action"
+                print("Frozen engine smoke passed: auth, ingest, deterministic run, replay, ontology action, packaged seed and empty AI review queue wiring.", flush=True)
+            except BaseException:
+                log.flush()
+                print(log_path.read_text(encoding="utf-8", errors="replace")[-12000:].replace(token, "[redacted]"), file=sys.stderr)
+                raise
+            finally:
+                stop(child)
+
+
+if __name__ == "__main__":
+    main()

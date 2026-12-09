@@ -1,0 +1,47 @@
+name: Checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  application:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.25.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: python -m pip install -c requirements-engine.lock -e 'packages/engine[test]' -e packages/sdk
+      - run: python scripts/check.py
+      - run: pnpm typecheck
+      - run: pnpm build
+      - run: pnpm --filter @open-kiln/sdk build
+      - run: python scripts/smoke_sdk.py
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: docker build -t open-kiln:ci .
+      - name: Authenticated container smoke
+        shell: bash
+        run: |
+          token=$(python3 -c 'import secrets;print(secrets.token_urlsafe(32))')
+          docker run --detach --name kiln-ci -p 127.0.0.1:8000:8000 -e OPEN_KILN_TOKEN="$token" open-kiln:ci
+          trap 'docker logs kiln-ci; docker rm -f kiln-ci' EXIT
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent -H "Authorization: Bearer $token" http://127.0.0.1:8000/api/v1/workspaces; then break; fi
+            sleep 1
+          done
+          curl --fail --silent http://127.0.0.1:8000/ > /dev/null
+          curl --fail --silent -H "Authorization: Bearer $token" http://127.0.0.1:8000/api/v1/workspaces > /dev/null
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8000/api/v1/workspaces)" = 401

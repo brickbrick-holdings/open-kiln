@@ -1,0 +1,27 @@
+import assert from 'node:assert/strict';
+import { OpenKiln, OpenKilnError } from '../dist/index.js';
+
+const options = {baseUrl: process.env.OPEN_KILN_TEST_URL, token: process.env.OPEN_KILN_TEST_TOKEN};
+const kiln = new OpenKiln(options);
+await assert.rejects(new OpenKiln({baseUrl: options.baseUrl}).workspaces(), error => error instanceof OpenKilnError && error.status === 401);
+const workspace = await kiln.createWorkspace('TypeScript SDK verification');
+const w = workspace.id;
+const dataset = await kiln.ingestRows(w, {name: 'Invoices', primary_key:'id', rows:[{id:'A', balance:5}, {id:'B', balance:0}]});
+assert.equal((await kiln.dataset(w, dataset.id)).total, 2);
+assert.equal((await kiln.datasets(w)).length, 1);
+const upload = await kiln.ingestFile(w, new Blob(['id,balance\nC,7\n'], {type:'text/csv'}), 'upload.csv');
+assert.equal(upload.row_count, 1);
+const workflow = await kiln.createWorkflow(w, {name:'Positive',dataset_id:dataset.id,nodes:[{id:'filter',type:'filter',label:'Positive balance',inputs:[],config:{column:'balance',operator:'gt',value:0}}]});
+const run = await kiln.runWorkflow(w, workflow.id);
+assert.equal(run.status, 'completed', run.error);
+assert.equal(run.steps.at(-1).output_count, 1);
+assert.equal((await kiln.run(w, run.id)).id, run.id);
+const summary = (await kiln.runs(w)).find(item => item.id === run.id);
+assert.equal(summary.step_count, 1);
+assert.equal('steps' in summary, false);
+assert.equal((await kiln.replay(w, run.id)).status, 'completed');
+const type = await kiln.createObjectType(w, {name:'Invoice',dataset_id:dataset.id,primary_key:'id',properties:[{name:'id',source_column:'id',type:'string'},{name:'balance',source_column:'balance',type:'number'}]});
+const action = await kiln.createAction(w, {name:'Adjust',object_type_id:type.id,kind:'update',config:{allowed_properties:['balance']}});
+assert.equal((await kiln.executeAction(w, action.id, 'A', {balance:8})).status, 'completed');
+assert.equal((await kiln.objects(w, type.id)).rows.find(row=>row.id==='A').balance, 8);
+console.log('TypeScript SDK smoke passed against real engine: auth, multipart, rows, workflow, replay, objects, actions.');

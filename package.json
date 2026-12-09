@@ -1,0 +1,13 @@
+{
+  "name": "open-kiln",
+  "private": true,
+  "version": "0.1.0",
+  "packageManager": "pnpm@11.25.0",
+  "scripts": {
+    "dev": "python scripts/dev.py",
+    "build": "pnpm -r --filter @open-kiln/sdk --filter @open-kiln/web build",
+    "typecheck": "pnpm -r --filter @open-kiln/sdk --filter @open-kiln/web typecheck",
+    "test": "python scripts/check.py",
+    "desktop": "pnpm --filter @open-kiln/desktop tauri"
+  }
+}

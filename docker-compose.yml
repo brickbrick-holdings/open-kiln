@@ -1,0 +1,21 @@
+services:
+  open-kiln:
+    build: .
+    image: open-kiln:local
+    init: true
+    ports:
+      - "127.0.0.1:${OPEN_KILN_PORT:-8000}:8000"
+    environment:
+      OPEN_KILN_TOKEN: ${OPEN_KILN_TOKEN:?Set a random OPEN_KILN_TOKEN in .env before starting}
+      OPEN_KILN_CLOUD: "1"
+      OPEN_KILN_ALLOWED_HOSTS: ${OPEN_KILN_ALLOWED_HOSTS:-}
+    volumes:
+      - kiln-data:/data
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: "no"
+
+volumes:
+  kiln-data:

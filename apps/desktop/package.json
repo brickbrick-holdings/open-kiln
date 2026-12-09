@@ -1,0 +1,13 @@
+{
+  "name": "@open-kiln/desktop",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "tauri": "tauri",
+    "build": "python ../../scripts/build_desktop.py",
+    "dev": "python ../../scripts/build_desktop.py --dev"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.10.0"
+  }
+}
