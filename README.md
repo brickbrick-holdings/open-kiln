@@ -56,9 +56,11 @@ pnpm install
 
 macOS/Linux: `python scripts/build_desktop.py --bundles dmg` or `--bundles deb,appimage`. Native builds must run on the target OS and architecture. The helper installs engine dependencies and PyInstaller in the repository `.venv`, freezes a real sidecar, smokes its authenticated API in temporary storage, generates icons, builds the web UI and invokes Tauri. Output is `apps/desktop/src-tauri/target/release/bundle`; the source/binary hash receipt is `build/desktop/verification.json`. Use `--dev` / `-Dev` for the Tauri development window after freezing the sidecar. No dummy executable is checked in.
 
-For UI-only changes, `-ReuseSidecar` / `--reuse-sidecar` verifies the existing engine's source and binary hashes before rebuilding the native package. The receipt records web source and built asset hashes, and the helper rejects source/asset changes during a build. On Windows, `scripts/smoke-desktop.ps1` checks real engine startup, bearer protection, single-instance handling and process cleanup after a graceful window close. Use `-Executable <path>` to check an installed executable. This lifecycle check does not replace visual and operator-flow checks.
+For UI-only changes, `-ReuseSidecar` / `--reuse-sidecar` verifies the existing engine's source and binary hashes before rebuilding the native package. The receipt records web source and built asset hashes, and the helper rejects source/asset changes during a build. On Windows, `scripts/smoke-desktop.ps1` checks real engine startup, bearer protection, single-instance handling and process cleanup after a graceful window close. Use `-Executable <path>` to check an installed executable and `-IsolateRuntimePath` to launch it with only Windows directories in `PATH`. This lifecycle check does not replace visual and operator-flow checks.
 
 The native CI workflow builds unsigned Windows, macOS and Linux artifacts on their respective runners when manually dispatched or when a `v*` tag is pushed. It does not publish releases or configure signing credentials. Unsigned distribution may require an OS trust prompt. A successful build does not prove that each installer has been launched on every OS.
+
+For the verified v0.1 implementation, [download native build artifacts](https://github.com/brickbrick-holdings/open-kiln/actions/runs/48235819186) or read the [verification record](docs/VERIFICATION.md), including the Windows installation/lifecycle results and remaining live-service checks.
 
 ## Models and connectors
 
@@ -72,6 +74,7 @@ Import files or configure REST, published Sheets CSV, SQLite, PostgreSQL and web
 
 ```sh
 pnpm typecheck
+pnpm --filter @open-kiln/web test
 pnpm build
 pnpm --filter @open-kiln/sdk build
 python scripts/check.py

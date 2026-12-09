@@ -27,9 +27,13 @@ The design detector returned no findings. Keyboard/visual checks do not replace 
 
 ## Desktop and deployment
 
-The Windows native build packages a real PyInstaller executable and Tauri shell. Build-time receipts under ignored `build/desktop/` record source, engine binary and web asset hashes, frozen API smoke results and packaged lifecycle results when run. The build rejects changed source/assets rather than certifying an outdated package. Windows bundle/lifecycle results will be added after final packaging completes.
+The Windows NSIS installer was built, installed and launched on Windows. The installed application passed authenticated readiness, rejected an unauthenticated workspace request with HTTP401, initialized its database in the OS application-data directory, handled a second instance and removed its engine processes/listener after a graceful close. A second lifecycle run passed with only Windows directories in `PATH`, without Python or Node. Native WebView inspection then loaded a fresh fictional workspace, displayed five invoices with nine fields and confirmed that the AI review queue initially contained zero objects. The test application was closed afterward.
 
-GitHub CI definitions exercise the application and Docker container and provide a native Windows/macOS/Linux build matrix. A committed workflow is not evidence it passed: use the actual run result. This Windows host has no Docker executable, so no local Docker boot is claimed. Native macOS/Linux installers require those hosts and are not established by a Windows build.
+Local installer: `apps/desktop/src-tauri/target/release/bundle/nsis/Open Kiln_0.1.0_x64-setup.exe`, 42,057,674 bytes, SHA256 `2f3da1ef13ab93c9a6c75f78b97a443a6339b8532cb143e4d80790b70ea473a9`. Ignored `build/desktop/verification.json`, `installed-verification.json` and `lifecycle.json` contain the source, binary, asset and lifecycle receipts. The build rejects changed source/assets rather than certifying an outdated package.
+
+The actual [application and container run](https://github.com/brickbrick-holdings/open-kiln/actions/runs/48235823659) passed for implementation commit `e3b796d54e395dc9778880e20ecb47def96a54a5`, including a Docker build and authenticated container boot. This Windows host has no Docker executable; that container proof comes from the Linux CI runner.
+
+The actual [native matrix run and downloadable artifacts](https://github.com/brickbrick-holdings/open-kiln/actions/runs/48235819186) passed on Windows (NSIS x64), macOS (app/DMG arm64) and Ubuntu22.04 (DEB/AppImage x64) for the same implementation commit. Those artifacts are unsigned. macOS/Linux GUI installation and operator flows have not been tested on physical machines; successful runner builds do not establish those behaviors.
 
 ## Deliberate limits and remaining live checks
 

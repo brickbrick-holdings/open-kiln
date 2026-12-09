@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$Executable)
+param([string]$Executable, [switch]$IsolateRuntimePath)
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 if (-not $Executable) { $Executable = Join-Path $repo 'apps\desktop\src-tauri\target\release\open-kiln-desktop.exe' }
@@ -12,8 +12,11 @@ $record = [ordered]@{
     checked_at = [DateTime]::UtcNow.ToString('o')
     executable = $Executable
     executable_sha256 = (Get-FileHash -LiteralPath $Executable -Algorithm SHA256).Hash.ToLowerInvariant()
+    runtime_path_isolated = $IsolateRuntimePath.IsPresent
 }
+$originalRuntimePath = $env:PATH
 try {
+    if ($IsolateRuntimePath) { $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot" }
     $application = Start-Process -FilePath $Executable -WindowStyle Hidden -PassThru
     $record.application_pid = $application.Id
     $deadline = [DateTime]::UtcNow.AddSeconds(80)
@@ -30,6 +33,12 @@ try {
     $port = [int]$match.Groups[1].Value
     $record.engine_parent_pid = $engineProcesses[0].ProcessId
     $record.loopback_port = $port
+    $dataMatch = [regex]::Match($engineProcesses[0].CommandLine, '--data-dir\s+(?:"([^"]+)"|(\S+))')
+    if (-not $dataMatch.Success) { throw 'Engine did not receive its application data path.' }
+    $dataPath = if ($dataMatch.Groups[1].Success) { $dataMatch.Groups[1].Value } else { $dataMatch.Groups[2].Value }
+    $expectedDataPath = Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'com.brickbrick.openkiln'
+    if ([IO.Path]::GetFullPath($dataPath) -ne [IO.Path]::GetFullPath($expectedDataPath)) { throw "Unexpected desktop data directory: $dataPath" }
+    $record.engine_data_dir = $dataPath
     do {
         try {
             $health = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/v1/health" -TimeoutSec 2
@@ -38,6 +47,7 @@ try {
     } while ([DateTime]::UtcNow -lt $deadline)
     if (-not $health -or $health.status -ne 'ok') { throw 'Bundled desktop engine did not become healthy.' }
     $record.health = 'ok'
+    if (-not (Test-Path -LiteralPath (Join-Path $dataPath 'metadata.sqlite'))) { throw 'Desktop engine did not initialize metadata in OS app-data.' }
     try {
         $null = Invoke-WebRequest -Uri "http://127.0.0.1:$port/api/v1/workspaces" -TimeoutSec 2
         throw 'Unauthenticated desktop API access was accepted.'
@@ -70,6 +80,7 @@ try {
     $record | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $outputDirectory 'lifecycle.json') -Encoding utf8
     Write-Output 'Desktop lifecycle passed: engine health, bearer protection, single instance, graceful exit and engine tree cleanup.'
 } finally {
+    $env:PATH = $originalRuntimePath
     if ($application) {
         $application.Refresh()
         if (-not $application.HasExited) { & taskkill /PID $application.Id /T /F | Out-Null }

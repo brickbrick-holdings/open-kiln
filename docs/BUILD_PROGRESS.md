@@ -6,7 +6,7 @@ Specification: PRODUCT_REQUIREMENTS.md. Shared interfaces: API_CONTRACT.md.
 
 All five modules are implemented against the shared API. The seeded AI path now connects classification, ontology writes, the review queue and an audited human approval. Fresh root verification: 46 Python tests passed, six frontend behavior tests passed, web/SDK typechecks and production builds passed, and both SDKs passed real HTTP engine smoke tests with successful process cleanup. Independent code-review findings were fixed with regressions. The rendered review covered all five routes; its inspector visibility/focus finding was resolved and recaptured at 390px.
 
-Windows bundling and packaged lifecycle checks are still running at this checkpoint. See VERIFICATION.md for what the evidence establishes and what requires live dependencies. No claim that unavailable models, PostgreSQL services or Docker were exercised locally.
+Windows NSIS packaging, installation, isolated-PATH lifecycle and native WebView sample-workspace checks passed. GitHub application/container run48235823659 passed, including an authenticated Docker boot. Native matrix run48235819186 passed Windows NSIS, macOS app/DMG and Linux DEB/AppImage builds. See VERIFICATION.md for receipts, artifact links and remaining live-service/platform-GUI limits.
 
 ## Repository gate — complete
 
@@ -28,6 +28,6 @@ Windows bundling and packaged lifecycle checks are still running at this checkpo
 - Root acceptance/security suite first ran against the skeleton app: five failures because required API routes returned404. This is the observed initial red state, not a completed check.
 - First shared dependency install downloaded the web packages but rejected esbuild's unapproved install script. Approving only the required esbuild build through pnpm's explicit package approval; no blanket install-script permission.
 - Default local model endpoint `127.0.0.1:1234/v1/models` is unreachable on this laptop. Live inference remains unverified and must fail visibly in the application.
-- Docker executable not found during preflight; Docker/runtime and macOS/Linux native checks remain unverified until run on appropriate hosts.
+- Docker executable not found on this Windows host; the actual Linux CI container build and authenticated boot subsequently passed. Native macOS/Linux builds passed on their respective runners; their GUI installation/operator flows remain unverified.
 
-No application completion claim is made by this progress file. Update with actual combined test/build/launch evidence and remaining gaps before release.
+The v0.1 implementation and the verification listed above are complete. Live model quality, live PostgreSQL connectivity, macOS/Linux GUI validation and deployment-specific production requirements remain explicit limits; see VERIFICATION.md.

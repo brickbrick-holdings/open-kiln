@@ -23,6 +23,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: python -m pip install -c requirements-engine.lock -e 'packages/engine[test]' -e packages/sdk
       - run: python scripts/check.py
+      - run: pnpm --filter @open-kiln/web test
       - run: pnpm typecheck
       - run: pnpm build
       - run: pnpm --filter @open-kiln/sdk build
