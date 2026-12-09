@@ -88,6 +88,8 @@ def main() -> None:
             "--name", "open-kiln-engine", "--distpath", str(build / "dist"),
             "--workpath", str(build / "work"), "--specpath", str(build),
             "--collect-all", "open_kiln", "--collect-all", "duckdb",
+            "--collect-submodules", "mcp_types", "--copy-metadata", "mcp",
+            "--copy-metadata", "httpx2", "--copy-metadata", "httpcore2",
             "--collect-submodules", "uvicorn", "--collect-submodules", "uvicorn.protocols",
         ]
         samples = ROOT / "examples" / "agency-ops-seed"

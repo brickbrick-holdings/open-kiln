@@ -49,11 +49,11 @@ def test_real_adapter_and_fresh_replay_keep_pinned_rows_bypass_cache(tmp_path, m
             base = f'/api/v1/workspaces/{w}'
             d = c.post(base + '/ingest/rows', json={'name': 'Text', 'rows': [{'id': 1, 'text': 'Original input'}]}).json()
             flow = c.post(base + '/workflows', json={'name': 'Extract', 'dataset_id': d['id'], 'nodes': [{'id': 'extract', 'type': 'ai_extract', 'label': 'Extract', 'inputs': [], 'config': {'source_column': 'text', 'prompt': 'Extract amount', 'output_schema': {'type': 'object', 'properties': {'amount': {'type': 'number'}}, 'required': ['amount'], 'additionalProperties': False}}}]}).json()
-            original = c.post(base + '/workflows/' + flow['id'] + '/run').json()
+            original = c.post(base + '/workflows/' + flow['id'] + '/run?sync=true').json()
             assert original['status'] == 'completed', original
             assert original['steps'][0]['output'][0]['amount'] == 1
             c.post(base + '/ingest/rows', json={'name': 'Text', 'dataset_id': d['id'], 'rows': [{'id': 1, 'text': 'Changed input'}]})
-            replay = c.post(base + '/runs/' + original['id'] + '/replay', json={'fresh': True}).json()
+            replay = c.post(base + '/runs/' + original['id'] + '/replay?sync=true', json={'fresh': True}).json()
             assert replay['status'] == 'completed', replay
             assert replay['replayed_from'] == original['id']
             assert replay['input_revision_id'] == original['input_revision_id']

@@ -87,7 +87,16 @@ class OpenKiln:
         return self.request("PUT", f"/workspaces/{_id(workspace)}/workflows/{_id(workflow)}", spec)
 
     def run_workflow(self, workspace: str, workflow: str) -> dict:
+        return self.request("POST", f"/workspaces/{_id(workspace)}/workflows/{_id(workflow)}/run?sync=true", {})
+
+    def queue_workflow(self, workspace: str, workflow: str) -> dict:
         return self.request("POST", f"/workspaces/{_id(workspace)}/workflows/{_id(workflow)}/run", {})
+
+    def cancel_run(self, workspace: str, run: str) -> dict:
+        return self.request("POST", f"/workspaces/{_id(workspace)}/runs/{_id(run)}/cancel", {})
+
+    def step_page(self, workspace: str, run: str, node: str, side: str, offset: int = 0, limit: int = 100) -> dict:
+        return self.request("GET", f"/workspaces/{_id(workspace)}/runs/{_id(run)}/steps/{_id(node)}?side={quote(side, safe='')}&offset={offset}&limit={limit}")
 
     def runs(self, workspace: str) -> list[dict]:
         return self.request("GET", f"/workspaces/{_id(workspace)}/runs")
@@ -96,7 +105,7 @@ class OpenKiln:
         return self.request("GET", f"/workspaces/{_id(workspace)}/runs/{_id(run)}")
 
     def replay(self, workspace: str, run: str, fresh: bool = False) -> dict:
-        return self.request("POST", f"/workspaces/{_id(workspace)}/runs/{_id(run)}/replay", {"fresh": fresh})
+        return self.request("POST", f"/workspaces/{_id(workspace)}/runs/{_id(run)}/replay?sync=true", {"fresh": fresh})
 
     def create_object_type(self, workspace: str, spec: dict) -> dict:
         return self.request("POST", f"/workspaces/{_id(workspace)}/ontology/types", spec)

@@ -28,7 +28,7 @@ def test_action_and_ingest_preserve_existing_relationship_cardinality(tmp_path):
         data, b = create_type(c, base, 'B', [{'id': 'b', 'label': 'Acme'}, {'id': 'c', 'label': 'Other'}])
         link = c.post(base + '/ontology/links', json={'name': 'Fuzzy', 'source_type_id': a['id'], 'target_type_id': b['id'], 'source_property': 'label', 'target_property': 'label', 'cardinality': '1:1', 'match': 'fuzzy', 'threshold': .8})
         assert link.status_code == 200, link.text
-        action = c.post(base + '/ontology/actions', json={'name': 'Relabel', 'object_type_id': b['id'], 'kind': 'update', 'config': {'allowed_properties': ['label']}}).json()
+        action = c.post(base + '/ontology/actions', json={'name': 'Relabel', 'object_type_id': b['id'], 'kind': 'update', 'execution_mode': 'auto', 'config': {'allowed_properties': ['label']}}).json()
         result = c.post(base + '/actions/' + action['id'] + '/execute', json={'record_id': 'c', 'parameters': {'label': 'Acmee'}})
         assert result.status_code == 400, result.text
         result = c.post(base + '/ingest/rows', json={'name': 'B', 'dataset_id': data['id'], 'rows': [{'id': 'b', 'label': 'Acme'}, {'id': 'c', 'label': 'Acmee'}]})

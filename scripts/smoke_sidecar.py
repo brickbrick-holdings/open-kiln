@@ -2,6 +2,7 @@
 """Exercise a real frozen engine in a temporary workspace, then kill its process tree."""
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 from pathlib import Path
@@ -15,6 +16,19 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from dev import stop
+
+
+async def smoke_mcp(executable: Path, port: int, workspace: str, token: str):
+    from mcp import Client, StdioServerParameters
+    server = StdioServerParameters(
+        command=str(executable), args=["--mcp-stdio", "--workspace", workspace,
+                                      "--url", f"http://127.0.0.1:{port}/mcp"],
+        env={"OPEN_KILN_TOKEN": token},
+    )
+    async with Client(server, read_timeout_seconds=60) as client:
+        assert "query_objects" in {tool.name for tool in (await client.list_tools()).tools}
+        result = await client.call_tool("list_datasets")
+        assert not result.is_error and json.loads(result.content[0].text)["total"] >= 1
 
 
 def main() -> None:
@@ -61,13 +75,13 @@ def main() -> None:
                 prefix = f"/workspaces/{workspace}"
                 dataset = request("POST", prefix + "/ingest/rows", {"name": "Smoke invoices", "primary_key": "id", "rows": [{"id":"A", "balance":5}, {"id":"B", "balance":0}]})
                 workflow = request("POST", prefix + "/workflows", {"name":"Unpaid invoices", "dataset_id":dataset["id"], "nodes":[{"id":"positive","type":"filter","label":"Positive balance","inputs":[],"config":{"column":"balance","operator":"gt","value":0}}]})
-                run = request("POST", prefix + f'/workflows/{workflow["id"]}/run', {})
+                run = request("POST", prefix + f'/workflows/{workflow["id"]}/run?sync=true', {})
                 assert run["status"] == "completed", run.get("error")
                 assert run["steps"][-1]["output_count"] == 1, run
-                replay = request("POST", prefix + f'/runs/{run["id"]}/replay', {})
+                replay = request("POST", prefix + f'/runs/{run["id"]}/replay?sync=true', {})
                 assert replay["status"] == "completed", replay.get("error")
                 object_type = request("POST", prefix + "/ontology/types", {"name":"Invoice", "dataset_id":dataset["id"], "primary_key":"id", "properties":[{"name":"id","source_column":"id","type":"string","required":True},{"name":"balance","source_column":"balance","type":"number"}]})
-                action = request("POST", prefix + "/ontology/actions", {"name":"Adjust balance","object_type_id":object_type["id"],"kind":"update","config":{"allowed_properties":["balance"]}})
+                action = request("POST", prefix + "/ontology/actions", {"name":"Adjust balance","object_type_id":object_type["id"],"kind":"update","execution_mode":"auto","config":{"allowed_properties":["balance"]}})
                 receipt = request("POST", prefix + f'/actions/{action["id"]}/execute', {"record_id":"A","parameters":{"balance":8}})
                 assert receipt["status"] == "completed", receipt
                 sample = request("POST", prefix + "/seed", {})
@@ -76,6 +90,7 @@ def main() -> None:
                 assert ai_flow["nodes"][-1]["type"] == "write_ontology", "Sample AI workflow is not connected to ontology"
                 review = next(view for view in request("GET", prefix + "/views") if view["kind"] == "review")
                 assert request("GET", prefix + f'/views/{review["id"]}/rows')["total"] == 0, "Sample review queue contains fabricated initial AI results"
+                asyncio.run(smoke_mcp(executable, port, workspace, token))
                 ontology = request("GET", prefix + "/ontology")
                 assert any("approve" in action["name"].lower() and action["kind"] == "update" for action in ontology["actions"]), "Sample review queue has no approval action"
                 print("Frozen engine smoke passed: auth, ingest, deterministic run, replay, ontology action, packaged seed and empty AI review queue wiring.", flush=True)

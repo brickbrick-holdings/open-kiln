@@ -3,6 +3,7 @@ import ipaddress
 import os
 import re
 import socket
+from contextvars import ContextVar
 from urllib.parse import urlparse
 import httpx
 
@@ -60,10 +61,16 @@ def request_json(url, method='GET', body=None, headers=None, local_model=False):
         raise ValueError('External service connection failed or timed out') from None
 
 
+# A hosted application can resolve connector references against the authenticated
+# workspace vault. JobRunner propagates the request context to its executor.
+connector_secret_resolver = ContextVar('connector_secret_resolver', default=None)
+
+
 def env_value(reference):
     if not isinstance(reference, str) or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', reference):
         raise ValueError('Secret environment reference must be an environment variable name')
-    value = os.getenv(reference)
+    resolve = connector_secret_resolver.get()
+    value = resolve(reference) if resolve is not None else os.getenv(reference)
     if not value:
         raise ValueError(f'Required environment variable {reference} is not configured')
     return value

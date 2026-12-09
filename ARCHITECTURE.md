@@ -40,7 +40,7 @@ An optional static/API deployment uses an explicit API origin and an exact engin
 
 ## Trust model
 
-One configured bearer token grants access to the whole engine. Workspaces prevent accidental reference mixing through ownership checks; they do not authenticate separate tenants. A hosted organization must add a suitable identity/access layer and isolate engines/storage as needed. The desktop app uses a new per-launch token and never sends it in a URL or writes it to a config file. Browser tokens remain in the UI's in-memory connection state. Do not bake secrets into public frontend assets.
+One configured bearer token grants access to the whole engine. Workspaces prevent accidental reference mixing through ownership checks; they do not authenticate separate tenants. A hosted organization must add a suitable identity/access layer and isolate engines/storage as needed. The desktop app uses a new per-launch token and shares it with the bundled stdio bridge through a user-local app-data descriptor removed on exit. Browser tokens remain in the UI's in-memory connection state. Do not bake secrets into public frontend assets.
 
 Source operators can import sensitive data and send it to configured connector/model destinations. The engine blocks private network destinations by default and checks source URLs; explicit `OPEN_KILN_ALLOWED_HOSTS` entries grant trusted destinations additional reach. A local model adapter has its separate loopback use case. Setting an allowlist is an administrator trust decision, not a tenant privilege. Do not allow arbitrary untrusted users to choose a destination on an engine with broad network access. Apply network egress restrictions as another boundary when hosting.
 

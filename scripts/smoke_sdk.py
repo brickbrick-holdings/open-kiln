@@ -64,7 +64,7 @@ def main():
                 assert kiln.run(w, run["id"])["id"] == run["id"]
                 assert kiln.replay(w, run["id"])["status"] == "completed"
                 typ = kiln.create_object_type(w, {"name":"Invoice","dataset_id":dataset["id"],"primary_key":"id","properties":[{"name":"id","source_column":"id","type":"string"},{"name":"balance","source_column":"balance","type":"number"}]})
-                action = kiln.create_action(w, {"name":"Adjust","object_type_id":typ["id"],"kind":"update","config":{"allowed_properties":["balance"]}})
+                action = kiln.create_action(w, {"name":"Adjust","object_type_id":typ["id"],"kind":"update","execution_mode":"auto","config":{"allowed_properties":["balance"]}})
                 assert kiln.execute_action(w, action["id"], "A", {"balance":8})["status"] == "completed"
                 assert next(row for row in kiln.objects(w, typ["id"])["rows"] if row["id"] == "A")["balance"] == 8
                 print("Python SDK smoke passed against real engine: auth, multipart, rows, workflow, replay, objects, actions.", flush=True)

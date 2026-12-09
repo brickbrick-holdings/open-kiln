@@ -16,6 +16,7 @@ use tauri_plugin_shell::{
 struct Connection {
     base_url: String,
     token: String,
+    mcp_executable: String,
 }
 
 #[derive(Default)]
@@ -48,6 +49,32 @@ fn stop_engine(state: &EngineState) {
             let _ = child.kill();
         }
     }
+}
+
+fn write_connection(directory: &std::path::Path, connection: &Connection) -> Result<(), String> {
+    use std::io::Write;
+    let dest = directory.join("mcp-connection.json");
+    // Single-instance app. Replace a stale descriptor from an unclean shutdown.
+    if dest.exists() {
+        std::fs::remove_file(&dest).map_err(|e| e.to_string())?;
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let temporary = directory.join(format!("mcp-{}.tmp", OsRng.next_u64()));
+    let mut file = options.open(&temporary).map_err(|e| e.to_string())?;
+    let write = serde_json::to_vec(connection).map_err(|e| e.to_string())?;
+    let result = file.write_all(&write).and_then(|_| file.sync_all());
+    drop(file);
+    if let Err(err) = result.and_then(|_| std::fs::rename(&temporary, &dest)) {
+        let _ = std::fs::remove_file(temporary);
+        return Err(err.to_string());
+    }
+    Ok(())
 }
 
 fn fail(app: &tauri::AppHandle, message: String) {
@@ -181,11 +208,18 @@ async fn start_engine(app: tauri::AppHandle) -> Result<(), String> {
             if matches!(authorized, Ok(response) if response.status().is_success())
                 && matches!(unauthorized, Ok(response) if response.status().as_u16() == 401)
             {
+                let mut bridge = std::env::current_exe().map_err(|e| e.to_string())?;
+                bridge.set_file_name(format!("open-kiln-engine{}", std::env::consts::EXE_SUFFIX));
+                let connection = Connection {
+                    base_url,
+                    token,
+                    mcp_executable: bridge.to_string_lossy().into_owned(),
+                };
+                write_connection(&data_dir, &connection)?;
                 *app.state::<EngineState>()
                     .result
                     .lock()
-                    .map_err(|_| "Engine state unavailable")? =
-                    Some(Ok(Connection { base_url, token }));
+                    .map_err(|_| "Engine state unavailable")? = Some(Ok(connection));
                 return Ok(());
             }
         }
@@ -222,6 +256,9 @@ pub fn run() {
     app.run(|handle, event| {
         if matches!(event, RunEvent::Exit | RunEvent::ExitRequested { .. }) {
             stop_engine(&handle.state::<EngineState>());
+            if let Ok(directory) = handle.path().app_data_dir() {
+                let _ = std::fs::remove_file(directory.join("mcp-connection.json"));
+            }
         }
     });
 }

@@ -1,6 +1,6 @@
 # Open Kiln
 
-Brick & Brick's local operational data workbench. Import source data, map typed objects and relationships, build inspectable workflows, and operate through tables, boards and review queues. Runs retain input revisions, step snapshots and row lineage.
+BrickBrick's local operational data workbench. Import source data, map typed objects and relationships, build inspectable workflows, and operate through tables, boards and review queues. Runs retain input revisions, step snapshots and row lineage.
 
 React 19 + TypeScript + Vite; Python 3.13 + FastAPI + DuckDB + SQLite; Tauri v2 for the desktop shell. [Apache-2.0](LICENSE).
 
@@ -18,6 +18,12 @@ pnpm install
 Open [the local workbench](http://127.0.0.1:5173). The runner starts the engine on `127.0.0.1:8000`, stores development data in `.open-kiln`, and stops both process trees on Ctrl+C. Logs are in `build/dev`. It creates no schedule or background service. The portable equivalent is `python scripts/dev.py` after installing the engine in `.venv` (`.venv/bin/python -m pip install ...` on macOS/Linux). `requirements-engine.lock` pins the runtime dependency closure; use it as pip constraints for source, Docker and desktop builds.
 
 Create a workspace, then import a file or explicitly choose **Load sample agency workspace**. The sample is fictional; it is never preloaded into a new workspace.
+
+## Workbench and MCP
+
+Select **Data**, **Ontology**, **Workflows**, **Apps** or **Runs** in the top bar. Source syncs and workflow runs return a job or run ID immediately. Runs shows step pages, cancellation and replay. Use Apps to approve or reject draft writes and Runs to export monthly ROI receipts. The workspace switcher imports and exports reusable definitions.
+
+Use **MCP Connect** for the current workspace. A running source engine serves Streamable HTTP at `/mcp?workspace=<id>`. For clients that launch a local process, use `python -m open_kiln.mcp_server --workspace <id>`. Supply the engine bearer token in its environment when authentication is enabled. The packaged desktop bridge discovers the current local engine from its private app-data descriptor.
 
 ## Web server
 
@@ -45,7 +51,7 @@ Open [the container workbench](http://127.0.0.1:8000) and enter that token. Comp
 
 ## Desktop
 
-The desktop app bundles the web assets and a frozen Python engine. End users do not need Python or Node. On launch, Rust chooses an available loopback port, generates a new 256-bit token, starts the sidecar, waits for authenticated readiness, and returns connection details only to the local webview. Closing the app terminates the sidecar process group. Data lives in Tauri's OS application data directory for `com.brickbrick.openkiln` and survives app upgrades.
+The desktop app bundles the web assets and a frozen Python engine. End users do not need Python or Node. On launch, Rust chooses an available loopback port, generates a new 256-bit token, starts the sidecar, waits for authenticated readiness, and supplies connection details to the local webview and bundled MCP bridge. Closing the app terminates the sidecar process group. Data lives in Tauri's OS application data directory for `com.brickbrick.openkiln` and survives app upgrades.
 
 To build, install Rust and the [native Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your OS. Windows needs the MSVC C++ build tools and WebView2 runtime. Then:
 

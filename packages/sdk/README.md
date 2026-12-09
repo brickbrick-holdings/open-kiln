@@ -61,6 +61,8 @@ The Python client uses the standard library, returns decoded dictionaries and ra
 
 ## Extension points
 
+For interactive work, call `queueWorkflow` (TypeScript) or `queue_workflow` (Python). Poll `run(workspace, run_id)` until it reaches a terminal status. `stepPage` and `step_page` read bounded input, output, diff or trace pages. `cancelRun` and `cancel_run` request cancellation. The existing `runWorkflow`, `run_workflow` and `replay` helpers request synchronous receipts for small scripts.
+
 An extension is a client process that imports data, creates inspectable workflow definitions, or executes configured actions through the API. There is no arbitrary code upload endpoint, in-process plugin loader or marketplace. Keep credentials in environment variables; use source `dsn_env` / webhook `secret_env` references. Do not put secrets in workflow nodes or row payloads.
 
 To add an engine node, extend node validation and execution in `packages/engine/src/open_kiln`, define a bounded config schema, preserve row `_lineage`, and record complete step snapshots. Add the matching structured editor in `apps/web`, update the API contract, and test deterministic replay. External effects must be explicit: preview cannot send requests or mutate ontology records; historical replay must reuse recorded output and suppress repeated mutations. A new connector must apply the engine's URL/path policy, redact saved secrets and maintain sync state. See [CONTRIBUTING](../../CONTRIBUTING.md).

@@ -27,7 +27,7 @@ def test_operator_import_mapping_action_run_and_replay(tmp_path):
         assert object_type.status_code < 300, object_type.text
         t = object_type.json()['id']
         action = client.post(f'{w}/ontology/actions', json={
-            'name': 'Mark paid', 'object_type_id': t, 'kind': 'update',
+            'name': 'Mark paid', 'object_type_id': t, 'kind': 'update', 'execution_mode': 'auto',
             'config': {'allowed_properties': ['status']}})
         assert action.status_code < 300, action.text
         updated = client.post(f'{w}/actions/{action.json()["id"]}/execute',
@@ -41,7 +41,7 @@ def test_operator_import_mapping_action_run_and_replay(tmp_path):
                        'config': {'group_by': ['client'], 'aggregations': [
                            {'column': 'amount', 'op': 'sum', 'as': 'total'}]}}]})
         assert workflow.status_code < 300, workflow.text
-        result = client.post(f'{w}/workflows/{workflow.json()["id"]}/run', json={})
+        result = client.post(f'{w}/workflows/{workflow.json()["id"]}/run?sync=true', json={})
         assert result.status_code < 300, result.text
         run = result.json()
         assert run['status'] == 'completed', run
@@ -52,7 +52,7 @@ def test_operator_import_mapping_action_run_and_replay(tmp_path):
             'dataset_id': dataset['id'], 'name': 'invoices.csv', 'mode': 'replace',
             'rows': [{'id': 4, 'client': 'Changed', 'amount': 999, 'status': 'open'}]})
         assert changed.status_code < 300, changed.text
-        replay = client.post(f'{w}/runs/{run["id"]}/replay', json={})
+        replay = client.post(f'{w}/runs/{run["id"]}/replay?sync=true', json={})
         assert replay.status_code < 300, replay.text
         assert replay.json()['status'] == 'completed', replay.text
         replay_totals = {row['client']: row['total'] for row in replay.json()['steps'][-1]['output']}

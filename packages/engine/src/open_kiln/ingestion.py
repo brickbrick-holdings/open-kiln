@@ -181,7 +181,6 @@ class Ingestion:
             self.store.put('dataset', item, w)
         return item
 
-    @mutation
     def sync(self, w, source):
         source = self.store.get('source', source['id'], w)
         cfg, kind = source['config'], source['kind']
@@ -231,7 +230,12 @@ class Ingestion:
                 raise ValueError('Postgres connection or query failed; check server, environment DSN and table') from None
         else:
             raise ValueError('Webhook sources receive data through their webhook endpoint')
-        result = self.ingest(w, source['name'], rows, primary_key=cfg.get('primary_key'), mode=cfg.get('mode', 'upsert' if cfg.get('primary_key') else 'replace'), dataset_id=source.get('dataset_id'), source=source['id'])
-        source.update(dataset_id=result['id'], last_sync_at=now(), last_error=None, sync_state={'revision_id': result['revision_id'], 'sync_count': source.get('sync_state', {}).get('sync_count', 0) + 1, 'row_count': result['row_count']})
-        self.store.put('source', source, w)
-        return result
+        # Fetch outside the mutation lock so queue submissions and cancellation
+        # stay responsive while a remote service is answering. Merge against
+        # the latest dataset and sync counter after taking the lock.
+        with self.store.lock:
+            source = self.store.get('source', source['id'], w)
+            result = self.ingest(w, source['name'], rows, primary_key=cfg.get('primary_key'), mode=cfg.get('mode', 'upsert' if cfg.get('primary_key') else 'replace'), dataset_id=source.get('dataset_id'), source=source['id'])
+            source.update(dataset_id=result['id'], last_sync_at=now(), last_error=None, sync_state={'revision_id': result['revision_id'], 'sync_count': source.get('sync_state', {}).get('sync_count', 0) + 1, 'row_count': result['row_count']})
+            self.store.put('source', source, w)
+            return result

@@ -1,6 +1,6 @@
 # Open Kiln v1 API contract
 
-Shared implementation boundary. Base `/api/v1`. JSON except file uploads. Identifiers are opaque strings. Backend errors use `{"detail":"..."}`. Default development address `http://127.0.0.1:8000`. Web Vite proxies `/api` to it. Optional `OPEN_KILN_TOKEN` requires `Authorization: Bearer ...`; desktop obtains URL/token from Tauri `connection` command. All endpoints below except health are authenticated when token configured.
+Shared implementation boundary. Base `/api/v1`. JSON except file uploads. Identifiers are opaque strings. Backend errors use `{"detail":"..."}`. Default development address `http://127.0.0.1:8000`. Web Vite proxies `/api` to it. Optional `OPEN_KILN_TOKEN` requires `Authorization: Bearer ...`; desktop obtains URL/token from Tauri `connection` command. With a configured engine token, health is public and the webhook ingestion route uses its own source secret. All other data routes and MCP require the engine bearer token.
 
 ## Storage and workspaces
 
@@ -16,7 +16,7 @@ Shared implementation boundary. Base `/api/v1`. JSON except file uploads. Identi
 - `POST /workspaces/{w}/ingest/rows` `{name,rows:Record[],primary_key?:string,mode?:"replace"|"append"|"upsert",dataset_id?:string}` -> Dataset.
 - `POST /workspaces/{w}/sources` SourceSpec -> Source with `{id,name,kind,config,last_sync_at?,last_error?,dataset_id?}`.
 - `GET /workspaces/{w}/sources` -> Source[].
-- `POST /workspaces/{w}/sources/{s}/sync` -> Dataset. On-demand polling; no laptop schedule.
+- `POST /workspaces/{w}/sources/{s}/sync` -> HTTP 202 with job_id. Poll GET /workspaces/{w}/jobs/{job_id}. Use ?sync=true for a blocking Dataset response.
 - `POST /workspaces/{w}/sources/{s}/webhook` JSON rows/body; header `X-Webhook-Secret`.
 - `GET /workspaces/{w}/datasets/{d}?limit=100&offset=0` -> `{dataset:Dataset,rows:Record[],total:number}`.
 - `GET /workspaces/{w}/datasets/{d}/revisions` -> dataset revision metadata[].
@@ -46,11 +46,11 @@ ActionTypeSpec = `{name,object_type_id,kind:"update"|"webhook"|"workflow",config
 - `POST /workspaces/{w}/workflows` WorkflowSpec -> Workflow.
 - `PUT /workspaces/{w}/workflows/{id}` WorkflowSpec -> Workflow.
 - `POST /workspaces/{w}/workflows/compile` `{prompt,dataset_id}` -> WorkflowSpec. Real selected LLM; fail visibly if unavailable. Compiles inspectable IR, never auto-runs.
-- `POST /workspaces/{w}/workflows/{id}/run` `{}` -> Run (completed/failed with step snapshots, no fake success).
+- `POST /workspaces/{w}/workflows/{id}/run` `{}` -> HTTP 202 with run_id. Poll GET /workspaces/{w}/runs/{run_id}. Use ?sync=true for the blocking compatibility response.
 - `POST /workspaces/{w}/workflows/preview` WorkflowSpec -> `{steps:StepSnapshot[],rows:Record[]}`; no external side effects in preview, show errors requiring real execution.
 - `GET /workspaces/{w}/runs` -> Run summaries[].
 - `GET /workspaces/{w}/runs/{id}` -> Run.
-- `POST /workspaces/{w}/runs/{id}/replay` `{fresh?:boolean}` -> Run; default uses exact pinned revisions/config and recorded AI/HTTP outputs, suppresses repeated mutations.
+- `POST /workspaces/{w}/runs/{id}/replay` `{fresh?:boolean}` -> HTTP 202 with run_id. The default replay uses exact pinned revisions/config and recorded AI/HTTP outputs, suppresses repeated mutations.
 - `GET /workspaces/{w}/audit` -> audited actions[].
 
 WorkflowSpec = `{name,dataset_id,nodes:Node[]}`. Workflow adds `{id,workspace_id,version,created_at,updated_at}`.
@@ -69,8 +69,9 @@ Node = `{id,type,label,inputs:string[],config:Record}`. No inputs means source d
 | ai_classify | `{source_column,prompt,labels:string[],threshold:number}` outputs classification/confidence/needs_review |
 | ai_enrich | `{source_column,prompt,output_schema:JSONSchema,context_type_id?:string,context_property?:string}` |
 
-Run = `{id,workspace_id,workflow_id,workflow_version,status:"running"|"completed"|"failed",started_at,finished_at,input_revision_id,steps:StepSnapshot[],error?:string,replayed_from?:string}`.
-StepSnapshot = `{node_id,type,label,status,input_count,output_count,input:Record[],output:Record[],duration_ms,error?:string,traceback?:string,schema_diff?:object,ai_calls?:object[]}`. Snapshot output includes row provenance. AI traces record prompt, model, provider, usage, latency, validated result/cache flag, in protected local run data.
+A run has an ID, workspace, workflow version, input revision, step receipts and timestamps. Queue receipts use `queued`. The worker advances the run to `running`, then `succeeded`, `failed` or `cancelled`. Older successful receipts and successful blocking `?sync=true` responses use `completed`.
+
+Each step records counts, duration, schema differences and immutable input/output revision IDs. Run detail shows up to five rows or traces per side. The step endpoint accepts `side=input|output|diff|ai_calls`, a nonnegative `offset` and `limit=1..1000`. It returns `{rows,total,offset,limit}`. A diff entry has `{change:"input_only"|"output_only",row}`. The comparison ignores engine lineage and preserves duplicate counts. Source rows and traces retain their original lineage.
 
 ## Operator apps and provider settings
 
@@ -83,3 +84,19 @@ StepSnapshot = `{node_id,type,label,status,input_count,output_count,input:Record
 ## Verification and ownership
 
 Contract changes require notifying parallel implementers. Keep keys/names consistent. All endpoints resolve workspace ownership, validate schemas and return bounded errors. Production runtime must never contain fixture outputs masquerading as external connector or LLM execution. Tests may use temporary databases and local test HTTP endpoints; label those as contract tests, separate from live-provider validation.
+
+## Workbench operations
+
+The workbench supports DELETE on a workspace or on a named dataset, source, object type, link, action, view or workflow within it. A dependent live definition or active job returns HTTP 409. Deleting a dataset removes its current definition. Its immutable revisions remain available for historical runs until the workspace is removed.
+
+Cancel a run with `POST /workspaces/{w}/runs/{run_id}/cancel`. A queued task can be removed immediately. A running task checks cancellation between steps and before each new model or HTTP call. Effects that already completed retain their audit history. Poll the run until it reaches a terminal status. The local engine runs two jobs concurrently and admits 16 queued or running jobs in total. On restart it marks interrupted jobs as failed so an operator can inspect and retry them.
+
+Actions and external writes default to draft_review. Operators list proposals with GET /workspaces/{w}/reviews and decide them with POST /workspaces/{w}/reviews/{id}/approve or /reject. Workflow ROI settings accept minutes_per_record and labor_hourly_usd. GET /workspaces/{w}/roi-summary?month=YYYY-MM computes the period receipt, with format=markdown or format=csv for export.
+
+GET /workspaces/{w}/template exports definitions. POST /workspaces/from-template accepts {name,template} and returns a new empty workspace with remapped definitions. Reconfigure the stripped provider, connector and client-specific values before use.
+
+GET and PUT /workspaces/{w}/settings/ai manage the scoped provider. The existing /settings/ai config supplies local-instance defaults. The server omits API keys from responses.
+
+## Embedding and MCP
+
+Use create_app(store=..., auth_middleware=..., ai_hook=..., extra_routers=[...]) to install a StoreProtocol backend, an ASGI middleware class, provider metering and additional routers. Without injection, the factory opens the local store when called. The stdio bridge and Streamable HTTP endpoint use the same workspace services and review policies. Connect using /mcp?workspace=<id> or launch python -m open_kiln.mcp_server --workspace <id> while the engine is running. The MCP Connect control generates client-specific configuration.

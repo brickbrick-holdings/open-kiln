@@ -21,7 +21,7 @@ assert.equal(summary.step_count, 1);
 assert.equal('steps' in summary, false);
 assert.equal((await kiln.replay(w, run.id)).status, 'completed');
 const type = await kiln.createObjectType(w, {name:'Invoice',dataset_id:dataset.id,primary_key:'id',properties:[{name:'id',source_column:'id',type:'string'},{name:'balance',source_column:'balance',type:'number'}]});
-const action = await kiln.createAction(w, {name:'Adjust',object_type_id:type.id,kind:'update',config:{allowed_properties:['balance']}});
+const action = await kiln.createAction(w, {name:'Adjust',object_type_id:type.id,kind:'update',execution_mode:'auto',config:{allowed_properties:['balance']}});
 assert.equal((await kiln.executeAction(w, action.id, 'A', {balance:8})).status, 'completed');
 assert.equal((await kiln.objects(w, type.id)).rows.find(row=>row.id==='A').balance, 8);
 console.log('TypeScript SDK smoke passed against real engine: auth, multipart, rows, workflow, replay, objects, actions.');

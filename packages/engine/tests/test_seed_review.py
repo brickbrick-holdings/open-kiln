@@ -43,21 +43,29 @@ def test_seeded_ai_persists_review_queue_and_audited_human_approval(tmp_path):
             queue_url = base + '/views/' + review['id'] + '/rows'
             assert client.get(queue_url).json()['total'] == 0
             flow = next(f for f in seeded['workflows'] if f['nodes'][0]['type'] == 'ai_classify')
-            run = client.post(base + '/workflows/' + flow['id'] + '/run', json={}).json()
+            run = client.post(base + '/workflows/' + flow['id'] + '/run?sync=true', json={}).json()
             assert run['status'] == 'completed', run
             assert run['steps'][-1]['type'] == 'write_ontology'
+            assert client.get(queue_url).json()['total'] == 0
+            draft, = client.get(base + '/reviews').json()
+            assert draft['record_count'] == len(initial)
+            decision = client.post(base + '/reviews/' + draft['id'] + '/approve')
+            assert decision.status_code == 200, decision.text
             queued = client.get(queue_url).json()
             assert queued['total'] == 1 and queued['rows'][0]['id'] == 'invoice-001'
             assert queued['rows'][0]['classification'] == 'routine' and queued['rows'][0]['confidence'] == .4
             assert Provider.calls == len(initial)
+            monthly = client.get(base + '/roi-summary').json()
+            assert monthly['ai_classifications'] == len(initial) and monthly['exceptions_flagged'] == 1
             ontology = client.get(base + '/ontology').json()
             approval = next(a for a in ontology['actions'] if a['name'] == 'Approve triage')
             receipt = client.post(base + '/actions/' + approval['id'] + '/execute', json={'record_id': 'invoice-001', 'parameters': {'needs_review': False}})
             assert receipt.status_code == 200, receipt.text
-            assert receipt.json()['status'] == 'completed'
+            assert receipt.json()['status'] == 'pending'
+            assert client.post(base + '/reviews/' + receipt.json()['id'] + '/approve').json()['status'] == 'approved'
             assert client.get(queue_url).json()['total'] == 0
             audit = client.get(base + '/audit').json()
-            assert any(a['id'] == receipt.json()['id'] and a['operation'] == 'action_execute' and a['status'] == 'completed' for a in audit)
+            assert any(a.get('action_id') == approval['id'] and a['operation'] == 'action_execute' and a['status'] == 'completed' for a in audit)
     finally:
         server.shutdown()
         server.server_close()

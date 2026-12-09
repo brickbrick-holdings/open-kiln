@@ -24,7 +24,7 @@ Five modules: ingestion, ontology, workflows, operator apps and audit/replay. De
 
 ## Brand Commitments
 
-Brick & Brick; Open Kiln. Direct operator language. The supplied tactile editorial/instrument-precision design brief is binding. Start in a workspace or project switcher; no marketing surface.
+BrickBrick; Open Kiln. Direct operator language. The supplied tactile editorial/instrument-precision design brief is binding. Start in a workspace or project switcher; no marketing surface.
 
 ## Evidence on Hand
 

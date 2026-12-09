@@ -49,7 +49,7 @@ def test_classification_is_validated_traced_cached_and_model_scoped(tmp_path):
                     'id': 'route', 'label': 'Classify', 'type': 'ai_classify', 'inputs': [],
                     'config': {'source_column': 'text', 'prompt': 'Route the message',
                                'labels': ['billing', 'other'], 'threshold': 0.8}}]}).json()
-            target = f'{base}/workflows/{workflow["id"]}/run'
+            target = f'{base}/workflows/{workflow["id"]}/run?sync=true'
             first = client.post(target, json={}).json()
             assert first['status'] == 'completed', first
             output = first['steps'][0]['output'][0]

@@ -25,7 +25,7 @@ def test_alias_of_primary_source_column_cannot_mutate_identity(tmp_path):
         base = f'/api/v1/workspaces/{w}'
         data = c.post(base + '/ingest/rows', json={'name': 'Events', 'rows': [{'id': 'stable'}]}).json()
         typ = c.post(base + '/ontology/types', json={'name': 'Event', 'dataset_id': data['id'], 'primary_key': 'id', 'properties': [{'name': 'id', 'source_column': 'id', 'type': 'string'}, {'name': 'alias', 'source_column': 'id', 'type': 'string'}]}).json()
-        action = c.post(base + '/ontology/actions', json={'name': 'Rename alias', 'object_type_id': typ['id'], 'kind': 'update', 'config': {'allowed_properties': ['alias']}}).json()
+        action = c.post(base + '/ontology/actions', json={'name': 'Rename alias', 'object_type_id': typ['id'], 'kind': 'update', 'execution_mode': 'auto', 'config': {'allowed_properties': ['alias']}}).json()
         result = c.post(base + '/actions/' + action['id'] + '/execute', json={'record_id': 'stable', 'parameters': {'alias': 'changed'}})
         assert result.status_code == 400, result.text
         records = c.get(base + '/objects/' + typ['id']).json()['rows']

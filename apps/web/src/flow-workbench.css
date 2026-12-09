@@ -1,0 +1,264 @@
+/* Workflow canvas and adjoining inspectors */
+.flow-studio,
+.canvas-pane,
+.flow-inspector,
+.runs-workbench .module-content {
+  min-width: 0;
+}
+.flow-studio select,
+.flow-studio input,
+.flow-studio textarea {
+  max-width: 100%;
+}
+.flow-identity,
+.flow-toolbar,
+.flow-add,
+.flow-actions,
+.page-controls,
+.draft-line,
+.roi-receipt > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.flow-identity,
+.flow-options,
+.flow-code,
+.flow-add,
+.flow-actions,
+.roi-receipt > header,
+.draft-line {
+  padding: 12px 20px;
+  border-bottom: 1px solid #d5d5cd;
+}
+.flow-identity h2,
+.flow-inspector h2,
+.roi-receipt h2 {
+  margin: 0;
+  font-size: 17px;
+  line-height: 1.35;
+}
+.flow-byline,
+.draft-label span,
+.page-controls,
+.flow-section-title,
+.roi-receipt dd {
+  font-family: "IBM Plex Mono", monospace;
+}
+.flow-byline,
+.draft-label span {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 11px;
+  color: #5b5d54;
+}
+.flow-options {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 12px;
+  background: #f1f0ec;
+}
+.flow-options .field,
+.flow-copilot .field,
+.roi-receipt .field {
+  margin: 0;
+}
+.flow-code textarea {
+  width: 100%;
+  margin-bottom: 8px;
+  font-family: "IBM Plex Mono", monospace;
+}
+.flow-toolbar {
+  min-height: 44px;
+  border-bottom: 1px solid #d5d5cd;
+  padding-right: 16px;
+}
+.flow-toolbar .tabs,
+.flow-inspector .tabs {
+  border: none;
+}
+.flow-dock {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(240px, 310px);
+  align-items: stretch;
+  min-height: min(540px, 70vh);
+}
+.canvas-pane {
+  display: flex;
+  flex-direction: column;
+  background: #f1f0ec;
+}
+.flow-add {
+  justify-content: flex-start;
+  background: #faf9f6;
+  padding-block: 8px;
+}
+.flow-studio .workflow-graph {
+  flex: 1;
+  height: clamp(350px, 50vh, 650px);
+  min-height: 350px;
+  background: #f1f0ec;
+}
+.flow-studio .workflow-graph .react-flow {
+  min-height: inherit;
+}
+.flow-studio .step-list {
+  flex: 1;
+}
+.flow-inspector {
+  border-left: 1px solid #d5d5cd;
+  align-self: stretch;
+  overflow: auto;
+  max-height: max(580px, 72vh);
+}
+.flow-inspector > .section-head,
+.flow-config {
+  padding: 16px;
+}
+.flow-inspector .tabs {
+  padding-inline: 12px;
+  gap: 14px;
+  border-bottom: 1px solid #d5d5cd;
+}
+.flow-inspector .tabs button {
+  font-size: 11px;
+}
+.flow-inspector .node-config {
+  display: block;
+}
+.flow-inspector .empty {
+  min-height: 160px;
+  padding: 20px;
+}
+.flow-config .inputs-details {
+  margin-block: 14px;
+}
+.flow-copilot {
+  background: #faf9f6;
+  border-block: 1px solid #d5d5cd;
+  padding: 10px 14px;
+}
+.flow-copilot form {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.flow-copilot input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Run history, immutable snapshots, and human review */
+.runs-workbench .collection-item > span {
+  flex-wrap: wrap;
+}
+.flow-section-title,
+.page-controls,
+.snapshot-error,
+.model-trace,
+.row-changes details,
+.snapshot-pane > .json-details {
+  margin: 0;
+  padding: 12px 18px;
+}
+.flow-section-title {
+  font-size: 12px;
+}
+.page-controls,
+.row-changes details,
+.model-trace {
+  border-bottom: 1px solid #d5d5cd;
+}
+.page-controls {
+  justify-content: flex-end;
+  font-size: 11px;
+}
+.page-controls span {
+  margin-right: auto;
+}
+.flow-actions {
+  justify-content: flex-end;
+}
+.snapshot-pane pre,
+.human-review pre {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.snapshot-pane summary {
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.draft-label {
+  flex: 1;
+  background: transparent;
+  border: 0;
+  text-align: left;
+  cursor: pointer;
+  padding: 4px 0;
+  min-width: 140px;
+}
+.draft-label strong,
+.draft-label span {
+  display: block;
+}
+.draft-label span {
+  margin-top: 5px;
+}
+.draft-preview,
+.snapshot-error {
+  overflow: auto;
+}
+.roi-receipt {
+  max-width: 900px;
+}
+.roi-receipt h2 {
+  margin-bottom: 12px;
+}
+.roi-receipt dl {
+  margin: 0;
+}
+.roi-receipt dl > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 13px 20px;
+  border-bottom: 1px solid #d5d5cd;
+}
+.roi-receipt dd {
+  margin: 0;
+  font-size: 14px;
+}
+@media (max-width: 780px) {
+  .flow-dock {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .flow-inspector {
+    border-left: none;
+    border-top: 1px solid #d5d5cd;
+    max-height: none;
+  }
+  .flow-toolbar {
+    padding: 6px 12px;
+  }
+  .flow-studio .page-heading select {
+    width: min(180px, 100%);
+  }
+}
+
+.flow-studio .page-heading select {
+  width: min(220px, 100%);
+}
+.flow-add select {
+  width: min(220px, calc(100% - 116px));
+}
+.flow-snapshot-source {
+  padding: 10px 16px;
+  color: #53544c;
+  font:
+    11px "IBM Plex Mono",
+    monospace;
+}

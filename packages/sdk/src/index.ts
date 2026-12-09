@@ -16,7 +16,7 @@ export interface StepSnapshot {
 }
 export interface Run {
   id: string; workspace_id: string; workflow_id: string; workflow_version: number;
-  status: 'running' | 'completed' | 'failed'; started_at: string; finished_at: string | null;
+  status: 'queued' | 'running' | 'completed' | 'succeeded' | 'failed' | 'cancelled'; started_at: string | null; finished_at: string | null;
   input_revision_id: string; steps: StepSnapshot[]; error?: string; replayed_from?: string;
 }
 export interface RunSummary extends Omit<Run, 'steps'> { step_count: number }
@@ -26,7 +26,7 @@ export interface ObjectTypeSpec {
   properties: {name: string; source_column: string; type: 'string' | 'integer' | 'number' | 'boolean' | 'date'; required?: boolean}[];
 }
 export interface ObjectType extends ObjectTypeSpec { id: string; workspace_id: string; version: number; created_at: string }
-export interface ActionSpec { name: string; object_type_id: string; kind: 'update' | 'webhook' | 'workflow'; config: Row }
+export interface ActionSpec { name: string; object_type_id: string; kind: 'update' | 'webhook' | 'workflow'; execution_mode?: 'auto' | 'draft_review'; config: Row }
 export interface Action extends ActionSpec { id: string }
 export interface ActionReceipt { id: string; status: string; result: unknown }
 
@@ -80,10 +80,15 @@ export class OpenKiln {
   workflows(workspace: string) { return this.request<Workflow[]>('GET', `/workspaces/${id(workspace)}/workflows`); }
   createWorkflow(workspace: string, input: WorkflowSpec) { return this.request<Workflow>('POST', `/workspaces/${id(workspace)}/workflows`, input); }
   updateWorkflow(workspace: string, workflow: string, input: WorkflowSpec) { return this.request<Workflow>('PUT', `/workspaces/${id(workspace)}/workflows/${id(workflow)}`, input); }
-  runWorkflow(workspace: string, workflow: string) { return this.request<Run>('POST', `/workspaces/${id(workspace)}/workflows/${id(workflow)}/run`, {}); }
+  runWorkflow(workspace: string, workflow: string) { return this.request<Run>('POST', `/workspaces/${id(workspace)}/workflows/${id(workflow)}/run?sync=true`, {}); }
+  queueWorkflow(workspace: string, workflow: string) { return this.request<Run & {run_id:string}>('POST', `/workspaces/${id(workspace)}/workflows/${id(workflow)}/run`, {}); }
+  cancelRun(workspace: string, run: string) { return this.request<{run_id:string;status:Run['status']}>('POST', `/workspaces/${id(workspace)}/runs/${id(run)}/cancel`, {}); }
+  stepPage(workspace: string, run: string, node: string, side: 'input' | 'output' | 'ai_calls' | 'diff', offset = 0, limit = 100) {
+    return this.request<{rows:Row[];total:number;offset:number;limit:number}>('GET', `/workspaces/${id(workspace)}/runs/${id(run)}/steps/${id(node)}?side=${side}&offset=${offset}&limit=${limit}`);
+  }
   runs(workspace: string) { return this.request<RunSummary[]>('GET', `/workspaces/${id(workspace)}/runs`); }
   run(workspace: string, run: string) { return this.request<Run>('GET', `/workspaces/${id(workspace)}/runs/${id(run)}`); }
-  replay(workspace: string, run: string, fresh = false) { return this.request<Run>('POST', `/workspaces/${id(workspace)}/runs/${id(run)}/replay`, {fresh}); }
+  replay(workspace: string, run: string, fresh = false) { return this.request<Run>('POST', `/workspaces/${id(workspace)}/runs/${id(run)}/replay?sync=true`, {fresh}); }
   createObjectType(workspace: string, input: ObjectTypeSpec) { return this.request<ObjectType>('POST', `/workspaces/${id(workspace)}/ontology/types`, input); }
   objects(workspace: string, type: string, query = '') { return this.request<{rows: Row[]; total: number}>('GET', `/workspaces/${id(workspace)}/objects/${id(type)}?q=${encodeURIComponent(query)}`); }
   createAction(workspace: string, input: ActionSpec) { return this.request<Action>('POST', `/workspaces/${id(workspace)}/ontology/actions`, input); }

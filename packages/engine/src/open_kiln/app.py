@@ -1,10 +1,13 @@
 """FastAPI factory shared by source installs, desktop sidecars and tests."""
 import hmac
+import json
+import time
+from collections import deque
 import os
 import re
 from pathlib import Path
 from urllib.parse import urlparse
-from fastapi import FastAPI, APIRouter, File, Form, UploadFile, Request
+from fastapi import FastAPI, APIRouter, File, Form, UploadFile, Request, HTTPException
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
@@ -14,7 +17,8 @@ from .ingestion import Ingestion, parse_file
 from .models import WorkspaceSpec, RowsSpec, SourceSpec, ObjectTypeSpec, LinkTypeSpec, ActionTypeSpec, ActionRequest, WorkflowSpec, CompileRequest, ReplayRequest, ViewSpec, AISettings
 from .ontology import Ontology
 from .security import MAX_BYTES, check_url, env_value, source_headers
-from .storage import Store, now, uid
+from .storage import Store, StoreProtocol, now, uid
+from .jobs import JobRunner
 from .workflows import Workflows, filter_row
 
 
@@ -22,34 +26,40 @@ def public_run(run):
     return {key: value for key, value in run.items() if not key.startswith('_')}
 
 
-def create_app(data_dir=None, web_dir=None):
-    store = Store(data_dir or os.getenv('OPEN_KILN_DATA_DIR', str(Path.home() / '.open-kiln')))
+def create_app(data_dir=None, web_dir=None, *, store: StoreProtocol | None = None, auth_middleware=None, ai_hook=None, extra_routers=None):
+    if store is None:
+        store = Store(data_dir or os.getenv('OPEN_KILN_DATA_DIR', str(Path.home() / '.open-kiln')))
     ingestion = Ingestion(store)
     ontology = Ontology(store, ingestion)
     ingestion.validate_revision = ontology.validate_dataset_revision
-    ai = AI(store)
+    ai = AI(store, hook=ai_hook)
     workflows = Workflows(store, ontology, ai)
-    app = FastAPI(title='Open Kiln', version=__version__)
+    jobs = JobRunner(store)
+    app = FastAPI(title='Open Kiln', version=__version__, lifespan=jobs.lifespan)
+    app.state.jobs = jobs
+    webhook_windows = {}
     app.state.store, app.state.ai = store, ai
     token = os.getenv('OPEN_KILN_TOKEN', '')
     origins = ['tauri://localhost', 'http://tauri.localhost', 'https://tauri.localhost'] + [s.strip().rstrip('/') for s in os.getenv('OPEN_KILN_ALLOWED_ORIGINS', '').split(',') if s.strip()]
-    app.add_middleware(CORSMiddleware, allow_origins=origins, allow_origin_regex=r'^https?://(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?$', allow_credentials=False, allow_methods=['GET', 'POST', 'PUT', 'OPTIONS'], allow_headers=['Authorization', 'Content-Type', 'X-Webhook-Secret'])
+    app.add_middleware(CORSMiddleware, allow_origins=origins, allow_origin_regex=r'^https?://(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?$', allow_credentials=False, allow_methods=['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'], allow_headers=['Authorization', 'Content-Type', 'X-Webhook-Secret', 'MCP-Protocol-Version', 'X-Open-Kiln-Workspace'])
 
     @app.middleware('http')
     async def boundaries(request, call_next):
         path = request.url.path
-        if path.startswith('/api/') and request.method != 'OPTIONS':
+        is_mcp = path.rstrip('/') == '/mcp'
+        if (path.startswith('/api/') or is_mcp) and request.method != 'OPTIONS':
             host = (request.url.hostname or '').lower()
             server_hosts = {h.strip().lower() for h in os.getenv('OPEN_KILN_SERVER_HOSTS', '').split(',') if h.strip()}
             test_transport = host == 'testserver' and request.client and request.client.host == 'testclient'
-            if (not token and host not in ('localhost', '127.0.0.1', '::1') and not test_transport) or (server_hosts and host not in server_hosts and not test_transport):
+            if (not token and auth_middleware is None and host not in ('localhost', '127.0.0.1', '::1') and not test_transport) or (server_hosts and host not in server_hosts and not test_transport):
                 return JSONResponse({'detail': 'Request Host is not allowed'}, status_code=403)
             origin = request.headers.get('origin')
             parsed = urlparse(origin or '')
             trusted = origin in origins or (parsed.scheme in ('http', 'https') and parsed.hostname in ('localhost', '127.0.0.1', '::1')) or origin == str(request.base_url).rstrip('/')
-            if request.method in ('POST', 'PUT', 'PATCH', 'DELETE') and origin and not trusted:
+            if (is_mcp or request.method in ('POST', 'PUT', 'PATCH', 'DELETE')) and origin and not trusted:
                 return JSONResponse({'detail': 'Request Origin is not allowed'}, status_code=403)
-            if token and path != '/api/v1/health' and not hmac.compare_digest(request.headers.get('authorization', ''), 'Bearer ' + token):
+            is_webhook = request.method == 'POST' and re.fullmatch(r'/api/v1/workspaces/[^/]+/sources/[^/]+/webhook', path)
+            if auth_middleware is None and token and not is_webhook and path != '/api/v1/health' and not hmac.compare_digest(request.headers.get('authorization', '').encode(), ('Bearer ' + token).encode()):
                 return JSONResponse({'detail': 'Valid bearer token required'}, status_code=401)
             try:
                 if int(request.headers.get('content-length', '0')) > MAX_BYTES + 1048576:
@@ -154,13 +164,28 @@ def create_app(data_dir=None, web_dir=None):
         return store.list('source', w)
 
     @router.post('/workspaces/{w}/sources/{s}/sync')
-    def sync(w: str, s: str):
+    def sync(w: str, s: str, sync: bool = False):
         source = store.get('source', s, w)
+        if sync:
+            return sync_source(w, source)
+        job = {'id': uid(), 'workspace_id': w, 'source_id': s, 'kind': 'source_sync',
+               'status': 'queued', 'queued_at': now(), 'started_at': None, 'finished_at': None}
+        def perform_sync():
+            return {'dataset_id': sync_source(w, source)['id']}
+        app.state.jobs.submit('job', w, job, perform_sync)
+        return JSONResponse({**job, 'job_id': job['id']}, status_code=202)
+
+    @router.get('/workspaces/{w}/jobs/{ident}')
+    def job_status(w: str, ident: str):
+        return store.get('job', ident, w)
+
+    def sync_source(w, source):
         try:
             return ingestion.sync(w, source)
         except Exception as exc:
-            source['last_error'] = str(exc)[:1000]
-            store.put('source', source, w)
+            with store.lock:
+                current = store.get('source', source['id'], w)
+                store.put('source', {**current, 'last_error': str(exc)[:1000]}, w)
             if isinstance(exc, (ValueError, KeyError)):
                 raise
             raise ValueError('Source sync failed; verify data format and source configuration') from None
@@ -170,10 +195,25 @@ def create_app(data_dir=None, web_dir=None):
         source = store.get('source', s, w)
         if source['kind'] != 'webhook':
             raise ValueError('Source is not a webhook')
+        stamp = time.monotonic()
+        window = webhook_windows.setdefault((w, s), deque())
+        while window and stamp - window[0] >= 60:
+            window.popleft()
+        if len(window) >= 60:
+            raise HTTPException(429, 'Webhook rate limit exceeded', headers={'Retry-After': '60'})
+        window.append(stamp)
         expected = env_value(source['config']['secret_env'])
-        if not hmac.compare_digest(request.headers.get('x-webhook-secret', ''), expected):
-            return JSONResponse({'detail': 'Valid webhook secret required'}, status_code=403)
-        body = await request.json()
+        if not hmac.compare_digest(request.headers.get('x-webhook-secret', '').encode(), expected.encode()):
+            return JSONResponse({'detail': 'Valid webhook secret required'}, status_code=401)
+        body_bytes = bytearray()
+        async for chunk in request.stream():
+            if len(body_bytes) + len(chunk) > MAX_BYTES:
+                raise HTTPException(413, 'Webhook payload exceeds the upload limit')
+            body_bytes.extend(chunk)
+        try:
+            body = json.loads(body_bytes)
+        except (ValueError, UnicodeError):
+            raise HTTPException(400, 'Expected a JSON payload') from None
         rows = body if isinstance(body, list) else body.get('rows', [body]) if isinstance(body, dict) else None
         if not isinstance(rows, list):
             raise ValueError('Webhook body must be object records or {rows:[...]}')
@@ -243,6 +283,14 @@ def create_app(data_dir=None, web_dir=None):
             rows = [r for r in rows if q.casefold() in ' '.join(str(v) for k, v in r.items() if k != '_lineage').casefold()]
         return {'rows': rows[:limit], 'total': len(rows)}
 
+    @router.get('/workspaces/{w}/objects/{type_id}/{record_id}')
+    def object_detail(w: str, type_id: str, record_id: str):
+        typ = store.get('type', type_id, w)
+        for row in ontology.objects(w, type_id):
+            if str(row[typ['primary_key']]) == record_id:
+                return row
+        raise KeyError('object not found')
+
     @router.get('/workspaces/{w}/objects/{type_id}/{record_id}/links')
     def links(w: str, type_id: str, record_id: str):
         return ontology.links(w, type_id, record_id)
@@ -250,10 +298,23 @@ def create_app(data_dir=None, web_dir=None):
     @router.post('/workspaces/{w}/actions/{action_id}/execute')
     def action_execute(w: str, action_id: str, spec: ActionRequest):
         action = store.get('action', action_id, w)
+        record = action_record(w, action, spec)
+        if action.get('execution_mode', 'draft_review') == 'draft_review' or spec.draft_only:
+            from .reviews import request_action
+            return request_action(store, w, action, spec, record)
+        return apply_action(w, action, spec, record)
+
+    def action_record(w, action, spec):
         typ = store.get('type', action['object_type_id'], w)
         record = next((r for r in ontology.objects(w, typ['id']) if str(r[typ['primary_key']]) == spec.record_id), None)
         if record is None:
             raise KeyError('object not found')
+        if action['kind'] == 'update' and not set(spec.parameters) <= set(action['config']['allowed_properties']):
+            raise ValueError('Action parameters include properties not allowed by this action')
+        return record
+
+    def apply_action(w, action, spec, record):
+        action_id = action['id']
         try:
             if action['kind'] == 'update':
                 result = ontology.update(w, action, spec.record_id, spec.parameters)
@@ -271,6 +332,19 @@ def create_app(data_dir=None, web_dir=None):
         except Exception as exc:
             store.audit(w, 'action_execute', action_id=action_id, record_id=spec.record_id, status='failed', error=str(exc)[:1000])
             raise
+
+    def apply_reviewed_action(w, item):
+        with store.lock:
+            action = store.get('action', item['_action']['id'], w)
+            spec = ActionRequest.model_validate(item['_request'])
+            record = action_record(w, action, spec)
+            if action != item['_action'] or record != item['_record']:
+                raise ValueError('Action or record changed since draft creation. Generate a new draft.')
+            if action['kind'] == 'workflow':
+                flow = store.get('workflow', action['config']['workflow_id'], w)
+                if flow['version'] != item['_workflow_version']:
+                    raise ValueError('Target workflow changed since draft creation. Generate a new draft.')
+            return apply_action(w, action, spec, record)
 
     @router.get('/workspaces/{w}/workflows')
     def list_workflows(w: str):
@@ -310,8 +384,33 @@ def create_app(data_dir=None, web_dir=None):
         return save_workflow(w, spec, ident)
 
     @router.post('/workspaces/{w}/workflows/{ident}/run')
-    def workflow_run(w: str, ident: str):
-        return public_run(workflows.run(w, store.get('workflow', ident, w)))
+    def workflow_run(w: str, ident: str, sync: bool = False, draft_only: bool = False):
+        flow = store.get('workflow', ident, w)
+        return execute_or_queue(w, flow, sync=sync, draft_only=draft_only)
+
+    def submit_run(w, flow, replay=None, fresh=False, draft_only=False):
+        flow = effective_flow(flow, draft_only)
+        record = workflows.prepare(w, flow, replay, fresh)
+        def execute():
+            return workflows.run(w, flow, replay=replay, fresh=fresh, prepared=record)
+        app.state.jobs.submit('run', w, record, execute)
+        return {**public_run(record), 'run_id': record['id']}
+
+    def effective_flow(flow, draft_only):
+        if not draft_only:
+            return flow
+        return {**flow, 'nodes': [
+            {**n, 'execution_mode': 'draft_review'} if n['type'] == 'write_ontology' or
+            (n['type'] == 'http' and n['config']['method'] != 'GET') else n for n in flow['nodes']
+        ]}
+
+    def execute_or_queue(w, flow, sync=False, replay=None, fresh=False, draft_only=False):
+        if sync:
+            record = workflows.run(w, effective_flow(flow, draft_only), replay=replay, fresh=fresh)
+            return workflows.detail(record, full=True)
+        return JSONResponse(submit_run(w, flow, replay, fresh, draft_only), status_code=202)
+
+    app.state.submit_run = submit_run
 
     @router.get('/workspaces/{w}/runs')
     def runs(w: str):
@@ -320,12 +419,30 @@ def create_app(data_dir=None, web_dir=None):
 
     @router.get('/workspaces/{w}/runs/{ident}')
     def run_detail(w: str, ident: str):
-        return public_run(store.get('run', ident, w))
+        return workflows.detail(store.get('run', ident, w))
+
+    @router.get('/workspaces/{w}/runs/{ident}/steps/{node_id}')
+    def step_rows(w: str, ident: str, node_id: str, side: str = 'output', offset: int = 0, limit: int = 100):
+        if side not in ('input', 'output', 'ai_calls', 'diff') or offset < 0 or not 1 <= limit <= 1000:
+            raise ValueError('Choose an input, output, diff or ai_calls page, a nonnegative offset and a limit of 1..1000')
+        record = store.get('run', ident, w)
+        step = next((s for s in record['steps'] if s['node_id'] == node_id), None)
+        if step is None:
+            raise KeyError('Run step not found')
+        rows, total = workflows.page(w, step, side, offset, limit)
+        return {'rows': rows, 'total': total, 'offset': offset, 'limit': limit}
+
+    @router.post('/workspaces/{w}/runs/{ident}/cancel')
+    def cancel_run(w: str, ident: str):
+        result = app.state.jobs.cancel(w, ident)
+        return {'id': ident, 'run_id': ident, 'status': result['status']}
 
     @router.post('/workspaces/{w}/runs/{ident}/replay')
-    def replay(w: str, ident: str, spec: ReplayRequest):
+    def replay(w: str, ident: str, spec: ReplayRequest, sync: bool = False):
         old = store.get('run', ident, w)
-        return public_run(workflows.run(w, old['_workflow'], replay=old, fresh=spec.fresh))
+        if old['status'] in ('queued', 'running'):
+            raise ValueError('Finish or cancel the original run before replaying it')
+        return execute_or_queue(w, old['_workflow'], sync=sync, replay=old, fresh=spec.fresh)
 
     @router.get('/workspaces/{w}/audit')
     def audit(w: str):
@@ -353,6 +470,16 @@ def create_app(data_dir=None, web_dir=None):
             rows = [r for r in rows if r.get(cfg.get('review_column', 'needs_review')) is True]
         return {'rows': rows, 'total': len(rows)}
 
+    @router.get('/workspaces/{w}/settings/ai')
+    def workspace_settings(w: str):
+        workspace(w)
+        return ai.public_settings(w)
+
+    @router.put('/workspaces/{w}/settings/ai')
+    def workspace_settings_update(w: str, spec: AISettings):
+        workspace(w)
+        return ai.save(spec.model_dump(), w)
+
     @router.get('/settings/ai')
     def settings():
         return ai.public_settings()
@@ -373,7 +500,17 @@ def create_app(data_dir=None, web_dir=None):
             from .seed import seed_workspace
             return seed_workspace(w, store, ingestion, save_type, save_workflow)
 
+    from .deletion import add_delete_routes
+    add_delete_routes(router, store)
+    from .agency import agency_router
+    router.include_router(agency_router(store, workflows, apply_reviewed_action))
     app.include_router(router)
+    for extension in extra_routers or ():
+        app.include_router(extension)
+    from .mcp_server import install_mcp
+    install_mcp(app, store)
+    if auth_middleware is not None:
+        app.add_middleware(auth_middleware)
     static = Path(web_dir or os.getenv('OPEN_KILN_WEB_DIR', '')) if web_dir or os.getenv('OPEN_KILN_WEB_DIR') else None
     if static:
         static = static.resolve(strict=True)
@@ -386,6 +523,3 @@ def create_app(data_dir=None, web_dir=None):
                 return JSONResponse({'detail': 'Not Found'}, status_code=404)
             return FileResponse(candidate if candidate.is_file() else static / 'index.html')
     return app
-
-
-app = create_app()

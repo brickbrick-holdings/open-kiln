@@ -38,11 +38,11 @@ def test_join_replay_pins_right_revision_and_does_not_repeat_http(tmp_path, monk
             base = f'/api/v1/workspaces/{w}'
             left = c.post(base + '/ingest/rows', json={'name': 'L', 'rows': [{'id': 1, 'client': 'A'}]}).json()
             right = c.post(base + '/ingest/rows', json={'name': 'R', 'rows': [{'id': 'A', 'name': 'Original'}]}).json()
-            flow = c.post(base + '/workflows', json={'name': 'Join and send', 'dataset_id': left['id'], 'nodes': [{'id': 'join', 'type': 'join', 'label': 'Join', 'inputs': [], 'config': {'dataset_id': right['id'], 'left_on': 'client', 'right_on': 'id', 'how': 'left'}}, {'id': 'post', 'type': 'http', 'label': 'Send', 'inputs': ['join'], 'config': {'url': f'http://127.0.0.1:{server.server_port}/', 'method': 'POST', 'body_columns': ['name'], 'output_column': 'receipt'}}]}).json()
-            run = c.post(base + '/workflows/' + flow['id'] + '/run').json()
+            flow = c.post(base + '/workflows', json={'name': 'Join and send', 'dataset_id': left['id'], 'nodes': [{'id': 'join', 'type': 'join', 'label': 'Join', 'inputs': [], 'config': {'dataset_id': right['id'], 'left_on': 'client', 'right_on': 'id', 'how': 'left'}}, {'id': 'post', 'type': 'http', 'execution_mode': 'auto', 'label': 'Send', 'inputs': ['join'], 'config': {'url': f'http://127.0.0.1:{server.server_port}/', 'method': 'POST', 'body_columns': ['name'], 'output_column': 'receipt'}}]}).json()
+            run = c.post(base + '/workflows/' + flow['id'] + '/run?sync=true').json()
             assert run['status'] == 'completed', run
             c.post(base + '/ingest/rows', json={'name': 'R', 'dataset_id': right['id'], 'rows': [{'id': 'A', 'name': 'Changed'}]})
-            replay = c.post(base + '/runs/' + run['id'] + '/replay', json={}).json()
+            replay = c.post(base + '/runs/' + run['id'] + '/replay?sync=true', json={}).json()
             assert replay['status'] == 'completed', replay
             assert replay['steps'][0]['output'][0]['name'] == 'Original'
             assert replay['steps'][1]['output'][0]['receipt']['received']['name'] == 'Original'
@@ -60,6 +60,6 @@ def test_postgres_rejects_connection_overrides_before_connect(tmp_path, monkeypa
         w = c.post('/api/v1/workspaces', json={'name': 'PG'}).json()['id']
         base = f'/api/v1/workspaces/{w}'
         source = c.post(base + '/sources', json={'name': 'PG', 'kind': 'postgres', 'config': {'dsn_env': 'KILN_TEST_PG_DSN', 'table': 'events'}}).json()
-        result = c.post(base + '/sources/' + source['id'] + '/sync')
+        result = c.post(base + '/sources/' + source['id'] + '/sync?sync=true')
         assert result.status_code == 400, result.text
         assert 'not allowed' in result.json()['detail']

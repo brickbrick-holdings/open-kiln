@@ -1,26 +1,418 @@
-import {useCallback,useEffect,useState} from 'react';
-import {ArrowLeft,ArrowRight,Boxes,ChevronDown,Database,GitBranch,LayoutGrid,Plus,Settings2,History,X,RefreshCw} from 'lucide-react';
-import {api,initializeConnection,post,setSessionConnection,getApiOrigin,date} from './api';
-import type {Row,Workspace} from './api';
-import {AppContext,Button,Field,Form,Inspector,ResourceState} from './ui';
-import {Ingest} from './Ingest';
-import {OntologyPage} from './Ontology';
-import {Workflows} from './Workflows';
-import {OperatorApps,Runs,Settings} from './Operations';
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  ArrowRight,
+  Download,
+  FolderOpen,
+  Plus,
+  Upload,
+  X,
+} from "lucide-react";
+import { api, initializeConnection, post, setSessionConnection } from "./api";
+import type { Row, Workspace } from "./api";
+import {
+  AppContext,
+  Button,
+  DeleteButton,
+  Dialog,
+  Field,
+  Form,
+  Inspector,
+  ResourceState,
+} from "./ui";
+import { InstrumentBar, Brand, ActiveWorkspace } from "./InstrumentBar";
+import { EngineConnection } from "./Connections";
+import { Ingest } from "./Ingest";
+import { OntologyPage } from "./Ontology";
+import { Workflows } from "./Workflows";
+import { OperatorApps, Runs, Settings } from "./Operations";
 
-const modules=[{path:'/ingest',label:'Ingestion',icon:Database},{path:'/ontology',label:'Ontology',icon:Boxes},{path:'/workflows',label:'Workflows',icon:GitBranch},{path:'/apps',label:'Operator apps',icon:LayoutGrid},{path:'/runs',label:'Runs & audit',icon:History}];
-export function App(){
- const [workspaces,setWorkspaces]=useState<Workspace[]>([]);const [workspace,setWorkspace]=useState<Workspace|null>(null);const [ready,setReady]=useState(false);const [loading,setLoading]=useState(true);const [error,setError]=useState('');const [toast,setToast]=useState('');const [busy,setBusy]=useState(false);const [version,setVersion]=useState(0);const [chooser,setChooser]=useState(false);const [name,setName]=useState('');const [token,setToken]=useState('');const [origin,setOrigin]=useState(getApiOrigin());const [path,setPath]=useState(window.location.pathname);const [inspection,setInspection]=useState<{row:Row;title:string}|null>(null);
- const navigate=useCallback((to:string)=>{window.history.pushState({},'',to);setPath(to);setInspection(null);},[]);
- useEffect(()=>{const onPop=()=>{setPath(window.location.pathname);setInspection(null);};window.addEventListener('popstate',onPop);initializeConnection().then(()=>setReady(true)).catch(e=>{setError(e.message);setLoading(false);});return()=>window.removeEventListener('popstate',onPop);},[]);
- const load=useCallback(async()=>{setLoading(true);try{const list=await api<Workspace[]>('/workspaces');setWorkspaces(list);const saved=localStorage.getItem('open-kiln-workspace');setWorkspace(old=>old??list.find(w=>w.id===saved)??null);setError('');}catch(e){setError((e as Error).message);}finally{setLoading(false);}},[]);
- useEffect(()=>{if(ready)void load();},[ready,load]);
- useEffect(()=>{if(!toast)return;const id=window.setTimeout(()=>setToast(''),5500);return()=>clearTimeout(id);},[toast]);
- const perform=useCallback(async<T,>(work:()=>Promise<T>,success?:string):Promise<T|undefined>=>{setBusy(true);setError('');try{const result=await work();setVersion(v=>v+1);if(success)setToast(success);return result;}catch(e){setError((e as Error).message);return undefined;}finally{setBusy(false);}},[]);
- const choose=(w:Workspace)=>{setWorkspace(w);localStorage.setItem('open-kiln-workspace',w.id);setChooser(false);navigate('/ingest');};
- const create=async(seed=false)=>{const result=await perform(async()=>{const w=await post<Workspace>('/workspaces',{name:seed?'Fictional agency workspace':name.trim()});if(seed)await post(`/workspaces/${w.id}/seed`);return w;},seed?'Fictional sample workspace loaded':'Workspace created');if(result){setWorkspaces(prev=>[...prev,result]);choose(result);setName('');}};
- const currentModule=modules.find(m=>path.startsWith(m.path));
- const context={workspace:workspace??{id:'',name:'',created_at:''},version,busy,perform,navigate,inspect:(row:Row,title='Record & lineage')=>setInspection({row,title})};
- return <AppContext.Provider value={context}><a href="#main" className="skip-link">Skip to workspace</a>{!workspace||chooser?<div className="workspace-screen"><header className="workspace-brand"><Brand/><span>Brick & Brick</span></header><main id="main" className="workspace-picker"><div className="picker-title"><h1>Workspaces</h1>{workspace&&<Button onClick={()=>setChooser(false)}><ArrowLeft size={15}/> Return to workspace</Button>}</div><ResourceState loading={loading} error={error} retry={()=>void initializeConnection().then(()=>{setReady(true);void load();}).catch(e=>setError(e.message))}/>{!loading&&<div className="workspace-list">{workspaces.map(w=><button key={w.id} onClick={()=>choose(w)}><div><strong>{w.name}</strong><span>Created {date(w.created_at)}</span></div><ArrowRight size={18}/></button>)}{!workspaces.length&&!error&&<p className="muted">Create a workspace to ingest your first dataset.</p>}</div>}<div className="workspace-create"><Form onSubmit={()=>void create()}><h2>Create a workspace</h2><Field label="Workspace name"><input placeholder="Agency operations" value={name} onChange={e=>setName(e.target.value)} required maxLength={120}/></Field><Button type="submit" disabled={busy||!name.trim()}><Plus size={15}/> Create workspace</Button></Form><div><h2>Explore with fictional data</h2><p>Loads labeled sample agency files, typed objects and an inspectable workflow into a separate workspace.</p><Button onClick={()=>void create(true)} disabled={busy}>Load sample agency workspace <ArrowRight size={15}/></Button></div></div><details className="connection-details"><summary>Engine connection</summary><p>The web app connects through this server. If authentication is enabled, enter an engine token for this session.</p><Form onSubmit={()=>{try{setSessionConnection(origin,token);setToken('');void load();}catch(e){setError((e as Error).message);}}}><Field label="Engine origin (optional)" hint="Leave blank for the same origin. For a separate API deployment, enter its http or https origin."><input type="url" value={origin} onChange={e=>setOrigin(e.target.value)} placeholder="https://api.example.com"/></Field><Field label="Session token"><input type="password" autoComplete="off" value={token} onChange={e=>setToken(e.target.value)}/></Field><Button type="submit">Connect</Button></Form></details></main><footer className="workspace-footer">Open Kiln <span>Local-first operational workbench</span></footer></div>:<div className="app-shell"><aside className="rail"><div className="rail-brand"><Brand/></div><button className="workspace-switch" onClick={()=>setChooser(true)}><span><small>Workspace</small><strong>{workspace.name}</strong></span><ChevronDown size={15}/></button><nav aria-label="Primary navigation">{modules.map(({path:to,label,icon:Icon})=><a key={to} href={to} onClick={e=>{e.preventDefault();navigate(to);}} className={path.startsWith(to)?'active':''}><Icon size={17} strokeWidth={1.6}/>{label}</a>)}</nav><div className="rail-bottom"><a href="/settings" onClick={e=>{e.preventDefault();navigate('/settings');}} className={path==='/settings'?'active':''}><Settings2 size={17}/> Provider settings</a><div><span>Brick & Brick</span><span className="mono">OPEN KILN / v0.1</span></div></div></aside><div className="workspace-body"><header className="topbar"><span>{workspace.name} <span className="muted">/</span> {currentModule?.label??'Provider settings'}</span><div><button className="icon-button" aria-label="Provider settings" onClick={()=>navigate('/settings')}><Settings2 size={15}/></button><span className="save-state" role="status">{busy?'Working…':'Active workspace'}</span><button className="icon-button" aria-label="Refresh workspace" onClick={()=>setVersion(v=>v+1)} disabled={busy}><RefreshCw size={15}/></button></div></header>{error&&<div className="error-banner" role="alert"><div><strong>Operation could not complete</strong><span>{error}</span></div><button className="icon-button" aria-label="Dismiss error" onClick={()=>setError('')}><X size={17}/></button></div>}<main id="main" key={workspace.id}>{path.startsWith('/ontology')?<OntologyPage/>:path.startsWith('/workflows')?<Workflows/>:path.startsWith('/apps')?<OperatorApps/>:path.startsWith('/runs')?<Runs/>:path==='/settings'?<Settings/>:<Ingest/>}</main></div>{inspection&&<Inspector row={inspection.row} title={inspection.title} onClose={()=>setInspection(null)}/>}</div>}{toast&&<div className="toast" role="status">{toast}<button className="icon-button" aria-label="Dismiss notification" onClick={()=>setToast('')}><X size={15}/></button></div>}</AppContext.Provider>;
+const currentRoute = () => window.location.pathname + window.location.search;
+export function App() {
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  const [workspace, setWorkspace] = useState<Workspace | null>(null);
+  const [ready, setReady] = useState(false),
+    [loading, setLoading] = useState(true);
+  const [error, setError] = useState(""),
+    [toast, setToast] = useState("");
+  const [busy, setBusy] = useState(false),
+    [version, setVersion] = useState(0);
+  const [chooser, setChooser] = useState(false),
+    [settings, setSettings] = useState(
+      window.location.pathname === "/settings",
+    );
+  const [name, setName] = useState(""),
+    [template, setTemplate] = useState<File | null>(null);
+  const [route, setRoute] = useState(currentRoute);
+  const [inspection, setInspection] = useState<{
+    row: Row;
+    title: string;
+  } | null>(null);
+  const loadGeneration = useRef(0);
+  const go = useCallback((to: string) => {
+    window.history.pushState({}, "", to);
+    setRoute(currentRoute());
+    setInspection(null);
+    setSettings(false);
+  }, []);
+  const load = useCallback(async () => {
+    const generation = ++loadGeneration.current;
+    setLoading(true);
+    try {
+      const list = await api<Workspace[]>("/workspaces");
+      if (generation !== loadGeneration.current) return;
+      setWorkspaces(list);
+      const saved = localStorage.getItem("open-kiln-workspace");
+      setWorkspace(
+        (old) =>
+          list.find((w) => w.id === (old?.id ?? saved)) ?? list[0] ?? null,
+      );
+      setError("");
+    } catch (e) {
+      if (generation === loadGeneration.current) {
+        setError((e as Error).message);
+        setWorkspace(null);
+        setWorkspaces([]);
+      }
+    } finally {
+      if (generation === loadGeneration.current) setLoading(false);
+    }
+  }, []);
+  useEffect(() => {
+    const pop = () => {
+      setRoute(currentRoute());
+      setSettings(window.location.pathname === "/settings");
+      setInspection(null);
+    };
+    window.addEventListener("popstate", pop);
+    let live = true;
+    initializeConnection()
+      .then(() => {
+        if (live) {
+          setReady(true);
+          void load();
+        }
+      })
+      .catch((e) => {
+        if (live) {
+          setError(e.message);
+          setLoading(false);
+        }
+      });
+    return () => {
+      live = false;
+      window.removeEventListener("popstate", pop);
+    };
+  }, [load]);
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(""), 4000);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+  useEffect(() => {
+    if (!settings) return;
+    function close(e: KeyboardEvent) {
+      if (e.key === "Escape") setSettings(false);
+    }
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [settings]);
+  const perform = useCallback(
+    async <T,>(
+      work: () => Promise<T>,
+      success?: string,
+    ): Promise<T | undefined> => {
+      setBusy(true);
+      setError("");
+      try {
+        const result = await work();
+        setVersion((v) => v + 1);
+        if (success) setToast(success);
+        return result;
+      } catch (e) {
+        setError((e as Error).message);
+        return undefined;
+      } finally {
+        setBusy(false);
+      }
+    },
+    [],
+  );
+  const choose = (w: Workspace) => {
+    setWorkspace(w);
+    localStorage.setItem("open-kiln-workspace", w.id);
+    setChooser(false);
+    setTemplate(null);
+    go("/data");
+  };
+  const created = (w: Workspace) => {
+    setWorkspaces((list) => [...list, w]);
+    setName("");
+    choose(w);
+  };
+  const create = async (seed = false) => {
+    const result = await perform(
+      async () => {
+        const w = await post<Workspace>("/workspaces", {
+          name: seed ? "Fictional agency workspace" : name.trim(),
+        });
+        if (seed) {
+          try {
+            await post("/workspaces/" + w.id + "/seed");
+          } catch (e) {
+            await load();
+            throw e;
+          }
+        }
+        return w;
+      },
+      seed ? "Sample workspace loaded" : "Workspace created",
+    );
+    if (result) created(result);
+  };
+  const importTemplate = async () => {
+    if (!template) return;
+    const result = await perform(async () => {
+      if (template.size > 4 * 1024 * 1024)
+        throw Error("Choose a template smaller than 4 MiB.");
+      const definition = JSON.parse(await template.text());
+      return post<Workspace>("/workspaces/from-template", {
+        name: name.trim() || template.name.replace(/\.json$/i, ""),
+        template: definition,
+      });
+    }, "Template imported");
+    if (result) created(result);
+  };
+  const exportTemplate = async () => {
+    if (!workspace) return;
+    await perform(async () => {
+      const payload = await api("/workspaces/" + workspace.id + "/template");
+      const url = URL.createObjectURL(
+        new Blob([JSON.stringify(payload, null, 2)], {
+          type: "application/json",
+        }),
+      );
+      const link = document.createElement("a");
+      link.href = url;
+      link.download =
+        workspace.name.replace(/[^\w.-]+/g, "-") + "-template.json";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }, "Template exported");
+  };
+  const path = route.split("?")[0];
+  const activePath = ["/ontology", "/workflows", "/apps", "/runs"].includes(
+    path,
+  )
+    ? path
+    : "/data";
+  const controls = (
+    <div className="workspace-manager">
+      {workspaces.length > 0 && (
+        <div className="workspace-choices">
+          {workspaces.map((w) => (
+            <button key={w.id} type="button" onClick={() => choose(w)}>
+              <FolderOpen size={16} />
+              <span>{w.name}</span>
+              <ActiveWorkspace selected={workspace?.id === w.id} />
+            </button>
+          ))}
+        </div>
+      )}
+      <Form onSubmit={() => void (template ? importTemplate() : create())}>
+        <Field
+          label={template ? "Imported workspace name" : "New workspace name"}
+        >
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            required={!template}
+            maxLength={120}
+            placeholder={
+              template
+                ? template.name.replace(/\.json$/i, "")
+                : "Workspace name"
+            }
+          />
+        </Field>
+        {template && (
+          <div className="template-file">
+            <span>{template.name}</span>
+            <button
+              className="icon-button"
+              type="button"
+              aria-label="Remove template"
+              onClick={() => setTemplate(null)}
+            >
+              <X size={14} />
+            </button>
+          </div>
+        )}
+        <div className="actions">
+          <Button type="submit" disabled={busy || (!name.trim() && !template)}>
+            <Plus size={14} />
+            {template ? "Create from template" : "Create workspace"}
+          </Button>
+          <label className="file-control">
+            <Upload size={14} />
+            Import template
+            <input
+              type="file"
+              accept=".json,application/json"
+              onChange={(e) => {
+                setTemplate(e.target.files?.[0] ?? null);
+                e.target.value = "";
+              }}
+            />
+          </label>
+        </div>
+      </Form>
+      <div className="workspace-options">
+        <Button disabled={busy} onClick={() => void create(true)}>
+          Load sample agency workspace <ArrowRight size={14} />
+        </Button>
+        {workspace && (
+          <>
+            <Button onClick={() => void exportTemplate()} disabled={busy}>
+              <Download size={14} />
+              Export template
+            </Button>
+            <DeleteButton
+              path={"/workspaces/" + workspace.id}
+              name={workspace.name}
+              onDeleted={() => {
+                const remaining = workspaces.filter(
+                  (w) => w.id !== workspace.id,
+                );
+                setWorkspaces(remaining);
+                localStorage.removeItem("open-kiln-workspace");
+                if (remaining[0]) choose(remaining[0]);
+                else {
+                  setWorkspace(null);
+                  setChooser(false);
+                  go("/data");
+                }
+              }}
+            />
+          </>
+        )}
+      </div>
+      <EngineConnection
+        apply={(origin, token) => {
+          try {
+            setSessionConnection(origin, token);
+            setReady(true);
+            void load();
+          } catch (e) {
+            setError((e as Error).message);
+          }
+        }}
+      />
+    </div>
+  );
+  const context = {
+    workspace: workspace ?? { id: "", name: "", created_at: "" },
+    version,
+    busy,
+    error,
+    perform,
+    navigate: go,
+    inspect: (row: Row, title = "Record & lineage") =>
+      setInspection({ row, title }),
+  };
+  return (
+    <AppContext.Provider value={context}>
+      <a href="#main" className="skip-link">
+        Skip to workspace
+      </a>
+      {ready && (
+        <InstrumentBar
+          key={workspace?.id ?? "empty"}
+          active={workspace}
+          path={activePath}
+          chooseWorkspace={() => setChooser(true)}
+          settings={settings}
+          openSettings={() => {
+            setInspection(null);
+            setSettings((v) => !v);
+          }}
+        />
+      )}
+      {error && (
+        <div className="error-banner" role="alert">
+          <span>{error}</span>
+          <button
+            className="icon-button"
+            aria-label="Dismiss error"
+            onClick={() => setError("")}
+          >
+            <X size={15} />
+          </button>
+        </div>
+      )}
+      {workspace ? (
+        <div className="workspace-deck">
+          <main id="main" key={workspace.id + route}>
+            {activePath === "/ontology" ? (
+              <OntologyPage />
+            ) : activePath === "/workflows" ? (
+              <Workflows />
+            ) : activePath === "/apps" ? (
+              <OperatorApps />
+            ) : activePath === "/runs" ? (
+              <Runs />
+            ) : (
+              <Ingest />
+            )}
+          </main>
+          {settings && (
+            <aside className="settings-dock" aria-label="AI provider settings">
+              <button
+                autoFocus
+                className="dock-close icon-button"
+                onClick={() => setSettings(false)}
+                aria-label="Close settings"
+              >
+                <X size={16} />
+              </button>
+              <Settings />
+            </aside>
+          )}
+          {inspection && (
+            <Inspector
+              row={inspection.row}
+              title={inspection.title}
+              onClose={() => setInspection(null)}
+            />
+          )}
+        </div>
+      ) : (
+        <main className="first-workspace" id="main">
+          {!ready && <Brand />}
+          <h1>Workspaces</h1>
+          {loading ? <ResourceState loading /> : controls}
+        </main>
+      )}
+      {chooser && workspace && (
+        <Dialog
+          title="Workspaces"
+          className="workspace-dialog"
+          onClose={() => setChooser(false)}
+        >
+          {controls}
+        </Dialog>
+      )}
+      {toast && (
+        <div className="toast" role="status">
+          {toast}
+          <button
+            className="icon-button"
+            aria-label="Dismiss notification"
+            onClick={() => setToast("")}
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
+    </AppContext.Provider>
+  );
 }
-function Brand(){return <span className="brand"><svg viewBox="0 0 24 24" width="23" height="23" aria-hidden="true"><path d="M3 4h8v7H3zm10 0h8v7h-8zM3 13h8v7H3zm10 0h8v7h-8z" fill="currentColor"/></svg><strong>Open Kiln</strong></span>;}

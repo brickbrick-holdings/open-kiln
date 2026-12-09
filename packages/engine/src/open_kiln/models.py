@@ -48,6 +48,7 @@ class LinkTypeSpec(WorkspaceSpec):
 
 
 class ActionTypeSpec(WorkspaceSpec):
+    execution_mode: Literal['draft_review', 'auto'] = 'draft_review'
     object_type_id: str
     kind: Literal['update', 'webhook', 'workflow']
     config: dict[str, Any]
@@ -55,10 +56,18 @@ class ActionTypeSpec(WorkspaceSpec):
 
 class ActionRequest(Model):
     record_id: str
+    draft_only: bool = False
     parameters: dict[str, Any] = Field(default_factory=dict)
 
 
+class Position(Model):
+    x: float = Field(allow_inf_nan=False)
+    y: float = Field(allow_inf_nan=False)
+
+
 class Node(Model):
+    position: Position | None = None
+    execution_mode: Literal['draft_review', 'auto'] = 'draft_review'
     id: str = Field(min_length=1, max_length=100)
     type: Literal['filter', 'join', 'aggregate', 'formula', 'regex', 'http', 'write_ontology', 'ai_extract', 'ai_classify', 'ai_enrich']
     label: str
@@ -71,7 +80,13 @@ class Node(Model):
         return self
 
 
+class ROISettings(Model):
+    minutes_per_record: float = Field(default=0, ge=0, le=10080, allow_inf_nan=False)
+    labor_hourly_usd: float = Field(default=0, ge=0, le=100000, allow_inf_nan=False)
+
+
 class WorkflowSpec(WorkspaceSpec):
+    roi: ROISettings = Field(default_factory=ROISettings)
     dataset_id: str
     nodes: list[Node] = Field(max_length=100)
 

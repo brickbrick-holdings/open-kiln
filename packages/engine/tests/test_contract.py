@@ -54,7 +54,7 @@ def test_ontology_actions_links_and_operator_views(client):
     post(client, f'/workspaces/{w}/ontology/links', {'name': 'Same client', 'source_type_id': typ['id'], 'target_type_id': typ['id'], 'source_property': 'client', 'target_property': 'client', 'cardinality': 'M:N', 'match': 'fuzzy', 'threshold': .8})
     linked = client.get(f'/api/v1/workspaces/{w}/objects/{typ["id"]}/a/links').json()
     assert len(linked[0]['rows']) == 2
-    act = post(client, f'/workspaces/{w}/ontology/actions', {'name': 'Adjust', 'object_type_id': typ['id'], 'kind': 'update', 'config': {'allowed_properties': ['amount']}})
+    act = post(client, f'/workspaces/{w}/ontology/actions', {'name': 'Adjust', 'object_type_id': typ['id'], 'kind': 'update', 'execution_mode': 'auto', 'config': {'allowed_properties': ['amount']}})
     receipt = post(client, f'/workspaces/{w}/actions/{act["id"]}/execute', {'record_id': 'a', 'parameters': {'amount': 40}})
     assert receipt['status'] == 'completed'
     bad = client.post(f'/api/v1/workspaces/{w}/actions/{act["id"]}/execute', json={'record_id': 'a', 'parameters': {'client': 'Other'}})
@@ -69,10 +69,10 @@ def test_dag_snapshot_replay_and_unsafe_formula(client):
     d = dataset(client, w, [{'id': 'a', 'amount': 10, 'client': 'A'}, {'id': 'b', 'amount': 30, 'client': 'A'}])
     spec = {'name': 'Sum', 'dataset_id': d['id'], 'nodes': [{'id': 'f', 'label': 'Keep', 'type': 'filter', 'inputs': [], 'config': {'column': 'amount', 'operator': 'gt', 'value': 15}}, {'id': 'n', 'label': 'Double', 'type': 'formula', 'inputs': ['f'], 'config': {'column': 'double', 'expression': 'amount * 2'}}, {'id': 'a', 'label': 'Sum', 'type': 'aggregate', 'inputs': ['n'], 'config': {'group_by': ['client'], 'aggregations': [{'column': 'double', 'op': 'sum', 'as': 'total'}]}}]}
     flow = post(client, f'/workspaces/{w}/workflows', spec)
-    run = post(client, f'/workspaces/{w}/workflows/{flow["id"]}/run', {})
+    run = post(client, f'/workspaces/{w}/workflows/{flow["id"]}/run?sync=true', {})
     assert run['status'] == 'completed' and run['steps'][-1]['output'][0]['total'] == 60
     dataset(client, w, [{'id': 'c', 'amount': 999, 'client': 'A'}], dataset_id=d['id'])
-    replay = post(client, f'/workspaces/{w}/runs/{run["id"]}/replay', {})
+    replay = post(client, f'/workspaces/{w}/runs/{run["id"]}/replay?sync=true', {})
     assert replay['input_revision_id'] == run['input_revision_id']
     assert replay['steps'][-1]['output'][0]['total'] == 60
     spec['nodes'][1]['config']['expression'] = "__import__('os').system('echo unsafe')"

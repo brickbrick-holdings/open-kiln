@@ -1,7 +1,7 @@
-# Project: Brick & Brick Open Kiln (Open-Source Ontology, Ingestion & AI Workflow Workbench)
+# Project: BrickBrick Open Kiln (Open-Source Ontology, Ingestion & AI Workflow Workbench)
 
 ## 1. Objective & Product Definition
-Build **Open Kiln** for **Brick & Brick**, an open-source, local-first + cloud-deployable operational data & AI workflow platform modeled after Palantir Foundry/AIP (and composable data workbenches like OpenKiln).
+Build **Open Kiln** for **BrickBrick**, an open-source, local-first + cloud-deployable operational data & AI workflow platform modeled after Palantir Foundry/AIP (and composable data workbenches like OpenKiln).
 
 It must run identically as:
 1. **A Web Application** (deployable via Docker / self-hosted Node+Python server or static+API split).
@@ -15,8 +15,8 @@ It must run identically as:
 Before writing application code, configure the repository and Git credentials strictly as follows using `gh` CLI and `git`:
 
 1. **Create Repo Under the Organization:**
-   - Check authenticated `gh` accounts (`gh auth status`) and verify access to the Brick & Brick GitHub organization (check `brick-brick`, `BrickBrick`, or list orgs via `gh org list`).
-   - Create a new public repository named `open-kiln` under the Brick & Brick organization account (`gh repo create <brick-brick-org>/open-kiln --public --description "Open-source operational ontology, data ingestion, and bespoke AI workflow workbench by Brick & Brick."`).
+   - Check authenticated `gh` accounts (`gh auth status`) and verify access to the BrickBrick GitHub organization (check `brick-brick`, `BrickBrick`, or list orgs via `gh org list`).
+   - Create a new public repository named `open-kiln` under the BrickBrick organization account (`gh repo create <brick-brick-org>/open-kiln --public --description "Open-source operational ontology, data ingestion, and bespoke AI workflow workbench by BrickBrick."`).
 2. **Grant Admin Access to Personal Account (`abhikhur27`):**
    - Add personal GitHub user `abhikhur27` as an outside collaborator / admin on `<brick-brick-org>/open-kiln` via GitHub API:
      `gh api -X PUT /repos/<brick-brick-org>/open-kiln/collaborators/abhikhur27 -f permission=admin`
@@ -40,7 +40,7 @@ You must reject generic SaaS / AI landing page tropes entirely:
   - Decorative illustrations, fake metrics, or dummy "Coming Soon" tabs.
 - **REQUIRED AESTHETIC (Tactile Editorial & Instrument Precision):**
   - Open directly into the **active workspace / project switcher** (with an optional 1-click "Load Sample Agency Workspace" seed).
-  - Visual language inspired by **Linear, Mini Metro, A24 production books, and high-craft Swiss technical manuals**: crisp `1px solid` hairline borders, flat warm-paper or matte-slate surfaces (`#FAF9F6` light / `#111214` dark), monospace tabular data (`JetBrains Mono` / `IBM Plex Mono`) paired with clean grotesk UI type (`Inter` / `Geist`), and restrained Brick & Brick accent (`#D94E28` brick orange) used strictly for active states, primary execution triggers, and live pipeline edges.
+  - Visual language inspired by **Linear, Mini Metro, A24 production books, and high-craft Swiss technical manuals**: crisp `1px solid` hairline borders, flat warm-paper or matte-slate surfaces (`#FAF9F6` light / `#111214` dark), monospace tabular data (`JetBrains Mono` / `IBM Plex Mono`) paired with clean grotesk UI type (`Inter` / `Geist`), and restrained BrickBrick accent (`#D94E28` brick orange) used strictly for active states, primary execution triggers, and live pipeline edges.
   - **Self-Explanatory Operator UX:** Every screen must make data lineage obvious at a glance. Show live row counts, schema diffs, last-run timestamps, and exact input -> transform -> output previews inline. Non-technical operators interact via structured forms, visual column mappers, and natural-language-to-pipeline steps that compile into inspectable, deterministic JSON/SQL/Python steps.
 
 ---
@@ -88,7 +88,7 @@ open-kiln/
 │   └── desktop/             # Tauri v2 desktop app config, Rust shell & sidecar bundler
 ├── packages/
 │   ├── engine/              # FastAPI + DuckDB + Pydantic AI workflow execution engine
-│   └── sdk/                 # TypeScript & Python client SDK for custom Brick & Brick plugins
+│   └── sdk/                 # TypeScript & Python client SDK for custom BrickBrick plugins
 ├── examples/
 │   └── agency-ops-seed/     # Real sample CSVs + pre-built Ontology & AI triage workflow
 ├── docker-compose.yml       # Single-command self-hosted web deployment (`docker compose up`)

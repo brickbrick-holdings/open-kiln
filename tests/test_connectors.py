@@ -60,7 +60,7 @@ def test_sqlite_connector_and_webhook_persist_inputs(tmp_path, monkeypatch):
         source = client.post(f'{base}/sources', json={'name': 'Events', 'kind': 'sqlite',
             'config': {'path': str(source_path), 'table': 'events'}})
         assert source.status_code < 300, source.text
-        synced = client.post(f'{base}/sources/{source.json()["id"]}/sync')
+        synced = client.post(f'{base}/sources/{source.json()["id"]}/sync?sync=true')
         assert synced.status_code < 300, synced.text
         assert synced.json()['row_count'] == 1
         hook = client.post(f'{base}/sources', json={'name': 'Incoming', 'kind': 'webhook',
@@ -98,10 +98,10 @@ def test_rest_connector_updates_incremental_state_only_after_materialization(tmp
             source = client.post(f'{base}/sources', json={'name': 'Public REST', 'kind': 'rest',
                 'config': {'url': f'http://127.0.0.1:{server.server_port}/data', 'records_path': 'records',
                            'mode': 'upsert', 'primary_key': 'id'}}).json()
-            first = client.post(f'{base}/sources/{source["id"]}/sync')
+            first = client.post(f'{base}/sources/{source["id"]}/sync?sync=true')
             assert first.status_code < 300, first.text
             Handler.rows = [{'id': 2, 'value': 99}, {'id': 3, 'value': 30}]
-            second = client.post(f'{base}/sources/{source["id"]}/sync')
+            second = client.post(f'{base}/sources/{source["id"]}/sync?sync=true')
             assert second.status_code < 300, second.text
             assert second.json()['id'] == first.json()['id']
             assert second.json()['row_count'] == 3
