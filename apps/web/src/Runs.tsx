@@ -259,6 +259,7 @@ export function Runs() {
                   {[
                     ["Run", run.id],
                     ["Workflow version", run.workflow_version],
+                    ["Trigger", run.trigger_source ?? "manual"],
                     ["Input revision", short(run.input_revision_id)],
                     ["Started", date(run.started_at)],
                     ["Duration", duration(run)],

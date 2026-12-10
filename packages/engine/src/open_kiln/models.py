@@ -85,10 +85,38 @@ class ROISettings(Model):
     labor_hourly_usd: float = Field(default=0, ge=0, le=100000, allow_inf_nan=False)
 
 
+class IngestTrigger(Model):
+    type: Literal['on_ingest']
+    dataset_id: str = Field(min_length=1, max_length=200)
+
+
+class CronTrigger(Model):
+    type: Literal['cron']
+    schedule: str = Field(min_length=1, max_length=120)
+    timezone: str = Field(default='UTC', min_length=1, max_length=100)
+
+    @model_validator(mode='after')
+    def validate_cron(self):
+        from .cron import validate_schedule
+        validate_schedule(self.schedule, self.timezone)
+        return self
+
+
 class WorkflowSpec(WorkspaceSpec):
     roi: ROISettings = Field(default_factory=ROISettings)
     dataset_id: str
     nodes: list[Node] = Field(max_length=100)
+    triggers: list[IngestTrigger | CronTrigger] = Field(default_factory=list, max_length=101)
+
+    @model_validator(mode='after')
+    def validate_triggers(self):
+        inputs = {self.dataset_id} | {n.config['dataset_id'] for n in self.nodes if n.type == 'join'}
+        watched = [t.dataset_id for t in self.triggers if isinstance(t, IngestTrigger)]
+        if not set(watched) <= inputs:
+            raise ValueError('Ingest triggers must watch a source or joined dataset in this workflow')
+        if len(set(watched)) != len(watched) or len(self.triggers) - len(watched) > 1:
+            raise ValueError('Use one cron schedule and at most one ingest trigger per input dataset')
+        return self
 
 
 class CompileRequest(Model):

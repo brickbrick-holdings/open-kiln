@@ -9,9 +9,10 @@ export type Property = {name:string;source_column:string;type:string;required?:b
 export type ObjectType = {id:string;name:string;dataset_id:string;primary_key:string;properties:Property[];version:number};
 export type Ontology = {object_types:ObjectType[];link_types:Row[];actions:Row[]};
 export type WorkflowNode = {id:string;type:string;label:string;inputs:string[];config:Row;position?:{x:number;y:number};execution_mode?:'auto'|'draft_review'};
-export type Workflow = {id?:string;name:string;dataset_id:string;nodes:WorkflowNode[];version?:number;updated_at?:string;roi?:{minutes_per_record:number;labor_hourly_usd:number}};
+export type WorkflowTrigger = {type:'on_ingest';dataset_id:string} | {type:'cron';schedule:string;timezone?:string};
+export type Workflow = {id?:string;name:string;dataset_id:string;nodes:WorkflowNode[];triggers?:WorkflowTrigger[];version?:number;updated_at?:string;roi?:{minutes_per_record:number;labor_hourly_usd:number}};
 export type Step = {node_id:string;type:string;label:string;status:string;input_count:number;output_count:number;input:Row[];output:Row[];duration_ms:number;error?:string;traceback?:string;schema_diff?:Row;ai_calls?:Row[];ai_call_count?:number;cache_hit_count?:number;usage?:Row};
-export type Run = {id:string;workflow_id:string;workflow_version:number;status:string;started_at:string;finished_at?:string;input_revision_id:string;steps:Step[];error?:string;replayed_from?:string;token_count?:number;cache_hit_count?:number;workflow_name?:string;created_at?:string};
+export type Run = {id:string;workflow_id:string;workflow_version:number;status:string;trigger_source?:'manual'|'on_ingest'|'cron'|'mcp';started_at:string;finished_at?:string;input_revision_id:string;steps:Step[];error?:string;replayed_from?:string;token_count?:number;cache_hit_count?:number;workflow_name?:string;created_at?:string};
 
 let connection:{base_url:string;token:string;mcp_executable?:string} = {base_url:import.meta.env.VITE_API_URL??'',token:''};
 export function setSessionToken(token:string) { connection.token=token; }

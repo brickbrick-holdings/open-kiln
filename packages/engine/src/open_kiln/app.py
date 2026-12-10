@@ -3,6 +3,7 @@ import hmac
 import json
 import time
 from collections import deque
+from contextlib import asynccontextmanager
 import os
 import re
 from pathlib import Path
@@ -17,10 +18,12 @@ from .ai import AI
 from .ingestion import Ingestion, parse_file
 from .models import WorkspaceSpec, RowsSpec, SourceSpec, ObjectTypeSpec, LinkTypeSpec, ActionTypeSpec, ActionRequest, WorkflowSpec, CompileRequest, ReplayRequest, ViewSpec, AISettings
 from .ontology import Ontology
+from .lineage import workspace_lineage
 from .reference import reference_router
 from .security import MAX_BYTES, check_url, env_value, source_headers
 from .storage import Store, StoreProtocol, now, uid
 from .jobs import JobRunner
+from .scheduler import Scheduler, SchedulerBackend, LocalSchedulerBackend
 from .workflows import Workflows, filter_row
 
 
@@ -28,7 +31,8 @@ def public_run(run):
     return {key: value for key, value in run.items() if not key.startswith('_')}
 
 
-def create_app(data_dir=None, web_dir=None, *, store: StoreProtocol | None = None, auth_middleware=None, ai_hook=None, extra_routers=None):
+def create_app(data_dir=None, web_dir=None, *, store: StoreProtocol | None = None, auth_middleware=None,
+               ai_hook=None, extra_routers=None, scheduler_backend: SchedulerBackend | None = None):
     if store is None:
         store = Store(data_dir or os.getenv('OPEN_KILN_DATA_DIR', str(Path.home() / '.open-kiln')))
     ingestion = Ingestion(store)
@@ -37,8 +41,34 @@ def create_app(data_dir=None, web_dir=None, *, store: StoreProtocol | None = Non
     ai = AI(store, hook=ai_hook)
     workflows = Workflows(store, ontology, ai)
     jobs = JobRunner(store)
-    app = FastAPI(title='Open Kiln', version=__version__, lifespan=jobs.lifespan)
+    def submit_trigger(w, flow, event):
+        flow = effective_flow(flow, event.get('draft_only', False))
+        trigger = event['trigger']
+        revision = {trigger['dataset_id']: event['identity']} if trigger['type'] == 'on_ingest' else None
+        record = workflows.prepare(w, flow, trigger_source=trigger['type'], input_revisions=revision)
+        record.update(id=event['id'], _trigger_ancestry=event['ancestry'])
+        record['trigger_context'] = ({'dataset_id': trigger['dataset_id'], 'revision_id': event['identity']}
+                                     if revision else {'scheduled_at': event['identity']})
+        jobs.submit('run', w, record, lambda: workflows.run(w, flow, prepared=record))
+
+    if scheduler_backend is None and isinstance(store, Store):
+        scheduler_backend = LocalSchedulerBackend(store)
+    scheduler = Scheduler(store, scheduler_backend, submit_trigger)
+    ingestion.notify_scheduler = scheduler.notify
+
+    @asynccontextmanager
+    async def lifespan(application):
+        async with jobs.lifespan(application):
+            scheduler.start()
+            try:
+                yield
+            finally:
+                import asyncio
+                await asyncio.to_thread(scheduler.stop)
+
+    app = FastAPI(docs_url='/api-docs', title='Open Kiln', version=__version__, lifespan=lifespan)
     app.state.jobs = jobs
+    app.state.scheduler = scheduler
     webhook_windows = {}
     app.state.store, app.state.ai = store, ai
     token = os.getenv('OPEN_KILN_TOKEN', '')
@@ -108,6 +138,10 @@ def create_app(data_dir=None, web_dir=None, *, store: StoreProtocol | None = Non
     def datasets(w: str):
         workspace(w)
         return store.list('dataset', w)
+
+    @router.get('/workspaces/{w}/lineage')
+    def lineage(w: str):
+        return workspace_lineage(store, w)
 
     @router.post('/workspaces/{w}/ingest/rows')
     def ingest_rows(w: str, spec: RowsSpec):
@@ -381,10 +415,11 @@ def create_app(data_dir=None, web_dir=None, *, store: StoreProtocol | None = Non
     def save_workflow(w, spec, ident=None):
         data = spec.model_dump()
         workflows.validate(w, data)
-        old = store.get('workflow', ident, w) if ident else None
-        item = {'id': ident or uid(), 'workspace_id': w, **data, 'version': old['version'] + 1 if old else 1, 'created_at': old['created_at'] if old else now(), 'updated_at': now()}
-        store.put('workflow_version', {**item, 'id': item['id'] + ':' + str(item['version']), 'workflow_id': item['id']}, w)
-        return store.put('workflow', item, w)
+        with store.lock:
+            old = store.get('workflow', ident, w) if ident else None
+            item = {'id': ident or uid(), 'workspace_id': w, **data, 'version': old['version'] + 1 if old else 1, 'created_at': old['created_at'] if old else now(), 'updated_at': now()}
+            store.put('workflow_version', {**item, 'id': item['id'] + ':' + str(item['version']), 'workflow_id': item['id']}, w)
+            return store.put('workflow', item, w)
 
     @router.post('/workspaces/{w}/workflows')
     def workflow_create(w: str, spec: WorkflowSpec):
@@ -426,7 +461,7 @@ def create_app(data_dir=None, web_dir=None, *, store: StoreProtocol | None = Non
     def effective_flow(flow, draft_only):
         if not draft_only:
             return flow
-        return {**flow, 'nodes': [
+        return {**flow, '_force_draft_only': True, 'nodes': [
             {**n, 'execution_mode': 'draft_review'} if n['type'] == 'write_ontology' or
             (n['type'] == 'http' and n['config']['method'] != 'GET') else n for n in flow['nodes']
         ]}

@@ -19,7 +19,7 @@ BINARIES = DESKTOP / "src-tauri" / "binaries"
 
 def source_hashes() -> dict[str, str]:
     sources = [ROOT / "packages" / "engine" / "pyproject.toml", ROOT / "requirements-engine.lock", ROOT / "scripts" / "engine_entry.py"]
-    sources += [ROOT / "packages" / "engine" / "setup.py", *(ROOT / "docs" / "wiki").glob("*.md")]
+    sources += [ROOT / "packages" / "engine" / "setup.py", *(ROOT / "docs" / "wiki").rglob("*.md")]
     sources += [path for path in (ROOT / "packages" / "engine" / "src").rglob("*") if path.is_file() and "__pycache__" not in path.parts and not path.suffix == ".pyc" and not any(part.endswith(".egg-info") for part in path.parts)]
     samples = ROOT / "examples" / "agency-ops-seed"
     if samples.exists():
@@ -91,6 +91,7 @@ def main() -> None:
             "--add-data", f"{ROOT / 'docs' / 'wiki'}{os.pathsep}open_kiln/wiki",
             "--collect-all", "open_kiln", "--collect-all", "duckdb",
             "--collect-submodules", "mcp_types", "--copy-metadata", "mcp",
+            "--collect-data", "tzdata",
             "--copy-metadata", "httpx2", "--copy-metadata", "httpcore2",
             "--collect-submodules", "uvicorn", "--collect-submodules", "uvicorn.protocols",
         ]

@@ -1,0 +1,29 @@
+.lineage-workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(235px, 290px); gap: 16px; }
+.lineage-map, .lineage-details { border: 1px solid #d5d5cd; border-radius: 3px; background: #faf9f6; }
+.lineage-map { position: relative; min-height: 420px; height: min(73vh, 820px); }
+.lineage-key { position: absolute; top: 10px; left: 12px; z-index: 4; display: flex; gap: 14px; background: #faf9f6ed; padding: 4px 6px; font-size: 11px; pointer-events: none; }
+.lineage-key span::before { content: ''; display: inline-block; width: 10px; height: 3px; vertical-align: middle; margin-right: 5px; background: #547262; }
+.lineage-key span + span::before { background: #ac472d; }
+.lineage-key .feedback-key::before { background: transparent; border-top: 2px dashed #585b55; height: 0; }
+.lineage-card { display: grid; gap: 3px; text-align: left; width: 186px; min-height: 68px; padding: 9px 12px; color: #111214; background: #fffefa; border: 1px solid #bdbeb4; border-left: 4px solid #a3a398; border-radius: 3px; cursor: pointer; }
+.lineage-card strong { font-size: 14px; overflow-wrap: anywhere; }
+.lineage-card span, .lineage-card small { display: flex; align-items: center; gap: 5px; font: 10px/1.4 "IBM Plex Mono", monospace; }
+.lineage-card.selected { border-color: #292b29; box-shadow: 2px 2px 0 #292b29; }
+.lineage-card.upstream { border-left-color: #547262; }
+.lineage-card.downstream, .lineage-card.feedback { border-left-color: #ac472d; }
+.lineage-card.unrelated { color: #67675f; background: #f4f3ee; }
+.lineage-details { padding: 14px 16px; overflow-y: auto; max-height: min(73vh, 820px); }
+.lineage-details h2 { margin: 18px 0 6px; font-size: 20px; overflow-wrap: anywhere; }
+.lineage-details h3 { font-size: 13px; margin: 14px 0 7px; }
+.lineage-details h3 small { float: right; font-family: "IBM Plex Mono", monospace; }
+.lineage-details ul { list-style: none; padding: 0; margin: 0; }
+.lineage-details dl > div, .lineage-details li button { display: flex; gap: 8px; justify-content: space-between; align-items: baseline; }
+.lineage-details dl { margin: 4px 0; font-size: 12px; }
+.lineage-details section { border-top: 1px solid #d5d5cd; }
+.lineage-details p, .lineage-details small, .lineage-details dt { color: #585b55; }
+.lineage-details button { background: transparent; color: inherit; border: 0; cursor: pointer; }
+.lineage-details li button { width: 100%; padding: 5px 0; text-align: left; }
+.lineage-details li button:hover, .lineage-details dd button { text-decoration: underline; }
+.lineage-evidence { margin: 7px 0; font-size: 12px; }
+.lineage-evidence small { display: block; }
+@media (max-width: 800px) { .lineage-workspace { grid-template-columns: 1fr; } .lineage-map { height: 48vh; min-height: 320px; } .lineage-details { max-height: none; } }

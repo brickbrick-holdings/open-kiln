@@ -7,7 +7,7 @@ name = "open-kiln-engine"
 version = "0.1.0"
 description = "Local-first operational ontology and workflow engine"
 requires-python = ">=3.13"
-dependencies = ["fastapi>=0.115,<1", "uvicorn>=0.34,<1", "duckdb>=1.2,<2", "pydantic>=2.10,<3", "python-multipart>=0.0.20", "httpx>=0.28,<1", "openpyxl>=3.1,<4", "psycopg[binary]>=3.2,<4", "jsonschema>=4.23,<5", "referencing>=0.35,<1", "pypdf>=6,<7", "regex>=2024.11", "mcp==2.3.0", "httpx2>=2.10,<3"]
+dependencies = ["fastapi>=0.115,<1", "uvicorn>=0.34,<1", "duckdb>=1.2,<2", "pydantic>=2.10,<3", "python-multipart>=0.0.20", "httpx>=0.28,<1", "openpyxl>=3.1,<4", "psycopg[binary]>=3.2,<4", "jsonschema>=4.23,<5", "referencing>=0.35,<1", "pypdf>=6,<7", "regex>=2024.11", "mcp==2.3.0", "httpx2>=2.10,<3", "tzdata>=2024.1"]
 
 [project.optional-dependencies]
 test = ["pytest>=8.3,<10"]
@@ -20,7 +20,7 @@ open-kiln = "open_kiln.__main__:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-open_kiln = ["sample/*.csv", "wiki/*.md"]
+open_kiln = ["sample/*.csv", "wiki/*.md", "wiki/tutorials/*.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

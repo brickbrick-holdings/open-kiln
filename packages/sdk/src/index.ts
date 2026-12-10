@@ -7,7 +7,11 @@ export interface Dataset {
   schema_diff?: Row;
 }
 export interface WorkflowNode { id: string; type: string; label: string; inputs: string[]; config: Row }
-export interface WorkflowSpec { name: string; dataset_id: string; nodes: WorkflowNode[] }
+export type WorkflowTrigger =
+  | {type: 'on_ingest'; dataset_id: string}
+  | {type: 'cron'; schedule: string; timezone?: string};
+export interface WorkflowSpec { name: string; dataset_id: string; nodes: WorkflowNode[]; triggers?: WorkflowTrigger[] }
+export interface LineageGraph { nodes: Row[]; edges: Row[]; feedback_edges: Row[] }
 export interface Workflow extends WorkflowSpec { id: string; workspace_id: string; version: number; created_at: string; updated_at: string }
 export interface StepSnapshot {
   node_id: string; type: string; label: string; status: string; input_count: number;
@@ -18,6 +22,7 @@ export interface Run {
   id: string; workspace_id: string; workflow_id: string; workflow_version: number;
   status: 'queued' | 'running' | 'completed' | 'succeeded' | 'failed' | 'cancelled'; started_at: string | null; finished_at: string | null;
   input_revision_id: string; steps: StepSnapshot[]; error?: string; replayed_from?: string;
+  trigger_source?: 'manual' | 'on_ingest' | 'cron' | 'mcp';
 }
 export interface RunSummary extends Omit<Run, 'steps'> { step_count: number }
 export interface IngestRows { name: string; rows: Row[]; primary_key?: string; mode?: 'replace' | 'append' | 'upsert'; dataset_id?: string }
@@ -69,6 +74,10 @@ export class OpenKiln {
   createWorkspace(name: string) { return this.request<Workspace>('POST', '/workspaces', {name}); }
   seed(workspace: string) { return this.request<{datasets: Dataset[]; object_types: ObjectType[]; workflows: Workflow[]}>('POST', `/workspaces/${id(workspace)}/seed`, {}); }
   datasets(workspace: string) { return this.request<Dataset[]>('GET', `/workspaces/${id(workspace)}/datasets`); }
+  lineage(workspace: string) { return this.request<LineageGraph>('GET', `/workspaces/${id(workspace)}/lineage`); }
+  previewWorkflow(workspace: string, spec: WorkflowSpec) {
+    return this.request<{rows: Row[]; steps: StepSnapshot[]; impact: Row}>('POST', `/workspaces/${id(workspace)}/workflows/preview`, spec);
+  }
   ingestRows(workspace: string, input: IngestRows) { return this.request<Dataset>('POST', `/workspaces/${id(workspace)}/ingest/rows`, input); }
   ingestFile(workspace: string, file: Blob, filename: string, name?: string) {
     const form = new FormData(); form.append('file', file, filename); if (name) form.append('name', name);

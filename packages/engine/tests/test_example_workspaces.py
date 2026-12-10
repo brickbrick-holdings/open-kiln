@@ -24,11 +24,14 @@ def test_agency_and_supply_chain_examples(tmp_path):
         base = '/api/v1/workspaces/' + supply['id']
         datasets = {d['name']: d for d in client.get(base + '/datasets').json()}
         assert {n: d['row_count'] for n, d in datasets.items()} == {
-            'Suppliers - Bronze': 6, 'Suppliers - Silver': 3, 'Suppliers - Quarantine': 3, 'Factories': 4,
+            'Suppliers - Bronze': 154, 'Suppliers - Silver': 150, 'Suppliers - Quarantine': 4, 'Factories': 4,
         }
         current_run, = client.get(base + '/runs').json()
         rejected = client.get(base + '/datasets/' + datasets['Suppliers - Quarantine']['id']).json()['rows']
-        assert sorted(r['_quarantine_reason'] for r in rejected) == ['duplicate_key', 'duplicate_key', 'null_key']
+        assert sorted(r['_quarantine_reason'] for r in rejected) == ['duplicate_key'] * 3 + ['null_key']
+        assert {r['supplier_id'] for r in rejected} == {'SUP-01', 'SUP-02', 'SUP-04', None}
+        clean = client.get(base + '/datasets/' + datasets['Suppliers - Silver']['id'], params={'limit': 150}).json()['rows']
+        assert len({row['supplier_id'] for row in clean}) == 150
         assert all(r['_lineage'][-1]['run_id'] == current_run['id'] for r in rejected)
         supplier = next(t for t in client.get(base + '/ontology').json()['object_types'] if t['name'] == 'Supplier')
         assert supplier['dataset_id'] == datasets['Suppliers - Silver']['id']

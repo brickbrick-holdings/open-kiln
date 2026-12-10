@@ -6,6 +6,7 @@ export const stages = [
   { id: "workflows", name: "Workflows", url: "/workflows" },
   { id: "apps", name: "Apps", url: "/apps" },
   { id: "runs", name: "Runs", url: "/runs" },
+  { id: "lineage", name: "Lineage", url: "/lineage" },
 ] as const;
 
 type Stage = typeof stages[number]["id"];

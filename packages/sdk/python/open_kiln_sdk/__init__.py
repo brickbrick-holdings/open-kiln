@@ -60,6 +60,12 @@ class OpenKiln:
     def datasets(self, workspace: str) -> list[dict]:
         return self.request("GET", f"/workspaces/{_id(workspace)}/datasets")
 
+    def lineage(self, workspace: str) -> dict:
+        return self.request("GET", f"/workspaces/{_id(workspace)}/lineage")
+
+    def preview_workflow(self, workspace: str, spec: dict) -> dict:
+        return self.request("POST", f"/workspaces/{_id(workspace)}/workflows/preview", spec)
+
     def ingest_rows(self, workspace: str, name: str, rows: list[dict], **options: Any) -> dict:
         return self.request("POST", f"/workspaces/{_id(workspace)}/ingest/rows", {"name": name, "rows": rows, **options})
 

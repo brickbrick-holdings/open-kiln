@@ -5,6 +5,8 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import PlainTextResponse
 
+from .discovery import discovery_routes, reference_index
+
 PAGES = {
     "quickstart": "Quickstart",
     "bronze-to-silver": "Bronze to Silver",
@@ -14,6 +16,8 @@ PAGES = {
     "self-hosting": "Self-hosting",
     "export": "Workflow export",
     "api": "API reference",
+    "tutorials/invoice-po-reconciliation": "Invoice and purchase order reconciliation",
+    "tutorials/agency-ops-hub": "Agency operations hub",
 }
 
 
@@ -33,21 +37,6 @@ def page(slug):
     return (root / (slug + ".md")).read_text(encoding="utf-8")
 
 
-def index():
-    return "\n".join(
-        [
-            "# Open Kiln",
-            "",
-            "Workspace ingestion, ontology, reviewable workflows, MCP and portable workflow export.",
-            "Use /api/v1/workspaces/{w}/context.md with a workspace credential for its live schema inventory.",
-            "MCP is available at /mcp. The complete public reference is at /llms-full.txt.",
-            "",
-            *[f"- [{title}](/docs/{slug}.md)" for slug, title in PAGES.items()],
-            "",
-        ]
-    )
-
-
 def label(value):
     # Flatten tenant-defined labels to one line. No raw rows, prompts or credentials in inventories.
     return " ".join(str(value).splitlines())
@@ -55,16 +44,17 @@ def label(value):
 
 def reference_router(store):
     router = APIRouter()
+    discovery_routes(router, PAGES)
 
     @router.get("/llms.txt", response_class=PlainTextResponse)
     def short_reference():
-        return index()
+        return reference_index(PAGES)
 
     @router.get("/llms-full.txt", response_class=PlainTextResponse)
     def full_reference():
-        return index() + "\n" + "\n\n".join(page(slug) for slug in PAGES)
+        return reference_index(PAGES) + "\n" + "\n\n".join(page(slug) for slug in PAGES)
 
-    @router.get("/docs/{slug}.md", response_class=Markdown)
+    @router.get("/docs/{slug:path}.md", response_class=Markdown)
     def wiki(slug: str):
         return page(slug)
 

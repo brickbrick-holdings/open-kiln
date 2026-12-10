@@ -59,6 +59,9 @@ def main():
                 assert kiln.ingest_file(w, upload)["row_count"] == 1
                 flow = kiln.create_workflow(w, {"name":"Positive", "dataset_id":dataset["id"],"nodes":[{"id":"filter","type":"filter","label":"Positive balance","inputs":[],"config":{"column":"balance","operator":"gt","value":0}}]})
                 run = kiln.run_workflow(w, flow["id"])
+                spec = {key: flow[key] for key in ("name", "dataset_id", "nodes")}
+                assert len(kiln.preview_workflow(w, spec)["rows"]) == 1
+                assert any(node["entity_id"] == dataset["id"] for node in kiln.lineage(w)["nodes"])
                 assert run["status"] == "completed", run.get("error")
                 assert run["steps"][-1]["output_count"] == 1
                 assert kiln.run(w, run["id"])["id"] == run["id"]

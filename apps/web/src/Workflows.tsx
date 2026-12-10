@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -39,6 +39,7 @@ import { SnapshotPane } from "./Snapshots";
 import { WorkflowCanvas, autoPositions } from "./WorkflowCanvas";
 import { WorkflowDatasetFields } from "./WorkflowDatasetFields";
 import { WorkflowExport } from "./WorkflowExport";
+import { ImpactSummary, WorkflowTriggers, type Impact } from "./WorkflowAutomation";
 import {
   isLinearChain,
   moveLinearNode,
@@ -126,15 +127,17 @@ export function Workflows() {
   const [addType, setAddType] = useState("filter");
   const [prompt, setPrompt] = useState("");
   const [generated, setGenerated] = useState<Workflow | null>(null);
-  const [preview, setPreview] = useState<{ steps: Step[]; rows: Row[] } | null>(
+  const [preview, setPreview] = useState<{ steps: Step[]; rows: Row[]; impact?: Impact } | null>(
     null,
   );
   const [advanced, setAdvanced] = useState("");
   const [advancedError, setAdvancedError] = useState("");
   const [options, setOptions] = useState(false);
   const [layoutEpoch, setLayoutEpoch] = useState(0);
+  const previewGeneration = useRef(0);
 
   function open(flow: Workflow) {
+    previewGeneration.current++;
     setSelected(flow.id ?? "new");
     setDraft({ ...structuredClone(flow), nodes: topologicalNodes(flow.nodes) });
     setSelectedNode(flow.nodes[0]?.id ?? "");
@@ -156,6 +159,7 @@ export function Workflows() {
       setDraft((d) => withDefaultDataset(d, datasets.data![0].id));
   }, [datasets.data, draft.dataset_id]);
   const update = (patch: Partial<Workflow>) => {
+    previewGeneration.current++;
     setDraft((d) => ({
       ...d,
       ...patch,
@@ -189,6 +193,7 @@ export function Workflows() {
     name: draft.name,
     dataset_id: draft.dataset_id,
     nodes: draft.nodes,
+    triggers: draft.triggers ?? [],
     roi: draft.roi ?? { minutes_per_record: 0, labor_hourly_usd: 0 },
   };
   const save = async () => {
@@ -216,13 +221,14 @@ export function Workflows() {
     if (job) navigate(`/runs?run=${encodeURIComponent(job.id)}`);
   };
   const previewData = async () => {
+    const generation = ++previewGeneration.current;
     const next = await perform(() =>
-      post<{ steps: Step[]; rows: Row[] }>(
+      post<{ steps: Step[]; rows: Row[]; impact?: Impact }>(
         `${base}/workflows/preview`,
         definition,
       ),
     );
-    if (next) {
+    if (next && generation === previewGeneration.current) {
       setPreview(next);
       setInspectorTab("Output");
     }
@@ -277,6 +283,10 @@ export function Workflows() {
         typeof v.name !== "string" ||
         typeof v.dataset_id !== "string" ||
         !Array.isArray(v.nodes) ||
+        (v.triggers !== undefined && (!Array.isArray(v.triggers) || v.triggers.some((t: Row | null) =>
+          !t || !(t.type === "on_ingest" && typeof t.dataset_id === "string" ||
+            t.type === "cron" && typeof t.schedule === "string" &&
+            (t.timezone === undefined || typeof t.timezone === "string"))))) ||
         v.nodes.some(
           (n: WorkflowNode) =>
             !n ||
@@ -287,11 +297,12 @@ export function Workflows() {
             typeof n.config !== "object",
         )
       )
-        throw new Error("Enter a workflow name, dataset ID and valid nodes.");
+          throw new Error("Enter a workflow name, dataset ID, valid nodes and valid triggers.");
       update({
         name: v.name,
         dataset_id: v.dataset_id,
         nodes: v.nodes,
+        triggers: v.triggers ?? draft.triggers ?? [],
         roi: v.roi,
       });
       setSelectedNode(v.nodes[0]?.id ?? "");
@@ -485,6 +496,7 @@ export function Workflows() {
           <Button aria-label="Apply to draft" data-kiln-action="apply-to-draft" onClick={applyDefinition}>Apply to draft</Button>
         </section>
       )}
+      {preview?.impact && <ImpactSummary impact={preview.impact} />}
       <div className="flow-dock">
         <section className="canvas-pane">
           <div className="flow-add">
@@ -645,6 +657,8 @@ export function Workflows() {
           )}
         </section>
         <aside className="flow-inspector" aria-label="Node inspector">
+          <WorkflowTriggers workflow={draft} datasets={datasets.data ?? []}
+            change={triggers => update({ triggers })} />
           {node ? (
             <>
               <div className="section-head">

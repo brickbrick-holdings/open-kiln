@@ -92,6 +92,8 @@ def remap(kind, data, ids):
                     raise ValueError(f'Template references an unknown {key}') from None
     fields(data)
     if kind == 'workflow':
+        for trigger in data.get('triggers', []):
+            fields(trigger)
         for node in data['nodes']:
             fields(node['config'])
     if kind == 'action':

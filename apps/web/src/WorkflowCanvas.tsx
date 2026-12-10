@@ -16,7 +16,7 @@ import type { WorkflowNode } from "./api";
 
 type Point = { x: number; y: number };
 
-function CanvasControls() {
+export function CanvasControls() {
   const { zoomIn, zoomOut, fitView } = useReactFlow();
   const atMaximum = useStore((s) => s.transform[2] >= s.maxZoom);
   const atMinimum = useStore((s) => s.transform[2] <= s.minZoom);

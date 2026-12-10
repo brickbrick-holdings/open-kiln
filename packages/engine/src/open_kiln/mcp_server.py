@@ -128,7 +128,7 @@ class WorkspaceAPI:
 
     async def get_run_status(self, args):
         run = await self.fetch('/runs/' + args.run_id)
-        return fields(run, 'id', 'run_id', 'workflow_id', 'status', 'started_at', 'finished_at', 'step_count')
+        return fields(run, 'id', 'run_id', 'workflow_id', 'trigger_source', 'status', 'started_at', 'finished_at', 'step_count')
 
     async def list_review_queue(self, args):
         if args.view_id:

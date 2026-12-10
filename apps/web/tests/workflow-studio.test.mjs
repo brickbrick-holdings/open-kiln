@@ -5,7 +5,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createServer } from "vite";
 
-let server, fields, exporter, context;
+let server, fields, exporter, context, automation;
 before(async () => {
   server = await createServer({
     root: fileURLToPath(new URL("../", import.meta.url)),
@@ -18,9 +18,32 @@ before(async () => {
   });
   ({ WorkflowDatasetFields: fields } = await server.ssrLoadModule("/src/WorkflowDatasetFields.tsx"));
   exporter = await server.ssrLoadModule("/src/WorkflowExport.tsx");
+  automation = await server.ssrLoadModule("/src/WorkflowAutomation.tsx");
   ({ AppContext: context } = await server.ssrLoadModule("/src/ui.tsx"));
 });
 after(async () => { await server?.close(); });
+
+test("saved triggers render exact dataset selections, the cron schedule and its timezone", () => {
+  const html = renderToStaticMarkup(createElement(automation.WorkflowTriggers, {
+    workflow: { dataset_id: "b", nodes: [{ type: "join", config: { dataset_id: "j" } }],
+      triggers: [{ type: "on_ingest", dataset_id: "j" }, { type: "cron", schedule: "weekly", timezone: "America/Chicago" }] },
+    datasets: [{ id: "b", name: "Bronze" }, { id: "j", name: "Locations" }], change: () => {},
+  }));
+  assert.match(html, /aria-label="Run on revision of Locations" checked/);
+  assert.doesNotMatch(html, /aria-label="Run on revision of Bronze" checked/);
+  assert.match(html, /value="weekly"/);
+  assert.match(html, /value="America\/Chicago"/);
+});
+
+test("unavailable previews display the reason and omit misleading zero counts", () => {
+  const html = renderToStaticMarkup(createElement(automation.ImpactSummary, { impact: {
+    status: "unavailable", added: 0, modified: 0, removed: 0, failed: 0, quarantined: 0,
+    targets: [], issues: [{ node_id: "fetch", reason: "External call skipped" }],
+  } }));
+  assert.match(html, /unavailable preview/);
+  assert.match(html, /External call skipped/);
+  assert.doesNotMatch(html, /\+0/);
+});
 
 function renderFields(type, config) {
   return renderToStaticMarkup(createElement(fields, {

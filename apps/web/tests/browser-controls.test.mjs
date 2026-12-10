@@ -28,7 +28,7 @@ test("only known stages can open in a ready workspace", () => {
     assert.equal(helper.navigate(input), false);
   }
   assert.deepEqual(paths, []);
-  const ids = ["data", "ontology", "workflows", "apps", "runs"];
+  const ids = ["data", "ontology", "workflows", "apps", "runs", "lineage"];
   assert.deepEqual(helper.listStages(), ids);
   for (const id of ids) assert.equal(helper.navigate(id), true);
   assert.deepEqual(paths, ids.map((id) => "/" + id));

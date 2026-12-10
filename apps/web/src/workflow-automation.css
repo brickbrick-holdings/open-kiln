@@ -1,0 +1,16 @@
+.workflow-triggers, .workflow-impact { background: #faf9f6; border: 1px solid #d5d5cd; border-radius: 3px; padding: 12px; }
+.workflow-triggers { margin: 0 0 14px; font-size: 12px; }
+.workflow-triggers summary, .workflow-impact summary { cursor: pointer; }
+.workflow-triggers summary small, .workflow-impact summary small { margin-left: 8px; color: #61645b; }
+.workflow-triggers fieldset { border: 0; padding: 0; margin: 12px 0; }
+.workflow-triggers legend { margin-bottom: 6px; }
+.workflow-triggers label:not(.field) { display: flex; gap: 7px; align-items: center; margin: 4px 0; }
+.workflow-triggers input[type="checkbox"] { width: 15px; height: 15px; min-height: 0; flex: 0 0 15px; margin: 0; accent-color: #ac472d; }
+.workflow-triggers .field { margin-top: 10px; }
+.workflow-impact { margin: 10px 0; }
+.workflow-impact header, .impact-counts { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+.workflow-impact h2 { margin: 0; font-size: 17px; }
+.workflow-impact header strong, .impact-counts b { font-family: "IBM Plex Mono", monospace; }
+.workflow-impact header strong { font-size: 12px; text-transform: capitalize; }
+.impact-counts { margin: 10px 0; font-size: 13px; }
+.workflow-impact details { border-top: 1px solid #d5d5cd; padding: 6px 0; font-size: 12px; }

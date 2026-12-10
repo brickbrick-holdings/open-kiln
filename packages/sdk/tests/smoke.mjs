@@ -13,6 +13,9 @@ const upload = await kiln.ingestFile(w, new Blob(['id,balance\nC,7\n'], {type:'t
 assert.equal(upload.row_count, 1);
 const workflow = await kiln.createWorkflow(w, {name:'Positive',dataset_id:dataset.id,nodes:[{id:'filter',type:'filter',label:'Positive balance',inputs:[],config:{column:'balance',operator:'gt',value:0}}]});
 const run = await kiln.runWorkflow(w, workflow.id);
+const preview = await kiln.previewWorkflow(w, {name:workflow.name, dataset_id:workflow.dataset_id, nodes:workflow.nodes});
+assert.equal(preview.rows.length, 1);
+assert.ok((await kiln.lineage(w)).nodes.some(node => node.entity_id === dataset.id));
 assert.equal(run.status, 'completed', run.error);
 assert.equal(run.steps.at(-1).output_count, 1);
 assert.equal((await kiln.run(w, run.id)).id, run.id);

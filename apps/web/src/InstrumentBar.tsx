@@ -185,9 +185,9 @@ export function InstrumentBar({
             >
               <span className="stage-index">{i + 1}.</span>
               {s.name}
-              <small title={s.name === "Runs" ? "Active runs" : s.name}>
+              {s.id !== "lineage" && <small title={s.name === "Runs" ? "Active runs" : s.name}>
                 {counts[i] ?? "—"}
-              </small>
+              </small>}
             </a>
           ))}
         </nav>

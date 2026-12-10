@@ -16,10 +16,17 @@
     "@tanstack/react-table": "^8.21.3",
     "@tauri-apps/api": "^2.9.1",
     "@xyflow/react": "^12.10.0",
+    "github-slugger": "^2.0.0",
+    "hast-util-to-string": "^3.0.1",
+    "highlight.js": "11.11.2",
     "lucide-react": "^0.468.0",
+    "mdast-util-from-markdown": "^2.1.0",
+    "mdast-util-to-string": "^4.0.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "react-markdown": "^10.1.0"
+    "react-markdown": "^10.1.0",
+    "rehype-highlight": "^7.0.2",
+    "remark-gfm": "^4.0.1"
   },
   "devDependencies": {
     "@types/react": "^19.0.0",

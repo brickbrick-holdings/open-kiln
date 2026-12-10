@@ -15,12 +15,19 @@ export default defineConfig(({ mode }) => {
       proxy: {
         "/api": engine,
         "/mcp": engine,
-        "^/docs/[a-z-]+\\.md(?:\\?|$)": engine,
+        "^/docs(?:/tutorials)?/[a-z-]+\\.md(?:\\?|$)": engine,
+        "^/docs/?(?:\\?|$)": engine,
+        "^/(?:robots\\.txt|sitemap\\.xml|api-docs|openapi\\.json)(?:\\?|$)": engine,
         "^/llms(?:-full)?\\.txt(?:\\?|$)": engine,
       },
     },
     clearScreen: false,
     envPrefix: ["VITE_", "TAURI_ENV_"],
-    build: { target: "es2022" },
+    build: {
+      target: "es2022",
+      rollupOptions: {
+        output: { manualChunks: { graph: ["@xyflow/react"] } },
+      },
+    },
   };
 });

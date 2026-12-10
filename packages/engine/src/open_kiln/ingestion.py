@@ -194,6 +194,9 @@ class Ingestion:
         if workflow_origin:
             revision['workflow_origin'] = workflow_origin
             entries.append(('workflow_materialization', {**workflow_origin, 'dataset_id': d_id, 'revision_id': revision_id}))
+        from .scheduler import revision_events
+        events = revision_events(self.store, w, d_id, revision_id)
+        entries.extend(events)
         with self.store.lock:
             self.store.write_revision(revision_id, new_rows)
             if hasattr(self.store, 'put_many'):
@@ -202,6 +205,8 @@ class Ingestion:
                 # The managed store's outer lock is a PostgreSQL transaction.
                 for kind, record in entries:
                     self.store.put(kind, record, w)
+        if events and getattr(self, 'notify_scheduler', None):
+            self.notify_scheduler()
         return item
 
     def sync(self, w, source):

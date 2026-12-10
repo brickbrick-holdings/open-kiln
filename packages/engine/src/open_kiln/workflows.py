@@ -16,6 +16,7 @@ from .security import check_url, request_json
 from .storage import now, uid, dumps
 from .ai import AIError
 from .jobs import JobCancelled, check_cancelled, failure
+from .execution_context import mcp_workspace_context, workflow_ancestry, workflow_draft_only
 
 
 def diff_rows(inputs, outputs):
@@ -227,16 +228,19 @@ class Workflows:
             return out
         raise ValueError('Unknown workflow node type')
 
-    def prepare(self, w, flow, replay=None, fresh=False):
+    def prepare(self, w, flow, replay=None, fresh=False, *, trigger_source=None, input_revisions=None):
         if replay:
             pinned = replay['_pinned_datasets']
         else:
             ids = {flow['dataset_id']} | {n['config']['dataset_id'] for n in flow['nodes'] if n['type'] == 'join'}
             with self.store.lock:
                 pinned = {d: self.store.get('dataset', d, w)['revision_id'] for d in ids}
+            if input_revisions:
+                pinned.update(input_revisions)
         run = {
             'id': uid(), 'workspace_id': w, 'workflow_id': flow.get('id', 'preview'),
             'workflow_version': flow.get('version', 1), 'workflow_name': flow['name'],
+            'trigger_source': trigger_source or ('mcp' if mcp_workspace_context.get() == w else 'manual'),
             'status': 'queued', 'queued_at': now(), 'started_at': None, 'finished_at': None,
             'input_revision_id': pinned[flow['dataset_id']], 'steps': [],
             '_workflow': copy.deepcopy(flow), '_pinned_datasets': pinned,
@@ -270,6 +274,19 @@ class Workflows:
         return public
 
     def run(self, w, flow, preview=False, replay=None, fresh=False, prepared=None):
+        if preview:
+            from .impact import preview_workflow
+            return preview_workflow(self, w, flow)
+        ancestors = (prepared or {}).get('_trigger_ancestry', workflow_ancestry.get())
+        token = workflow_ancestry.set((*ancestors, flow['id']) if flow.get('id') else tuple(ancestors))
+        review_token = workflow_draft_only.set(workflow_draft_only.get() or flow.get('_force_draft_only', False))
+        try:
+            return self._execute_run(w, flow, replay, fresh, prepared)
+        finally:
+            workflow_ancestry.reset(token)
+            workflow_draft_only.reset(review_token)
+
+    def _execute_run(self, w, flow, replay, fresh, prepared):
         check_cancelled()
         ordered = self.validate(w, flow, check_network=replay is None)
         run = copy.deepcopy(prepared) if prepared is not None else self.prepare(w, flow, replay, fresh)
@@ -277,16 +294,13 @@ class Workflows:
         pinned = run['_pinned_datasets']
         source = self.store.rows(run['input_revision_id'])
         outputs = {}
-        if not preview:
-            self.store.put('run', run, w)
+        self.store.put('run', run, w)
         for node in ordered:
             inputs = copy.deepcopy([r for parent in node['inputs'] for r in outputs[parent]] if node['inputs'] else source)
             step = {'node_id': node['id'], 'type': node['type'], 'label': node['label'], 'status': 'running', 'input_count': len(inputs), 'output_count': 0, 'input': inputs, 'output': [], 'duration_ms': 0}
             started = time.perf_counter()
             try:
                 check_cancelled()
-                if preview and (node['type'] in ('http', 'write_ontology') or node['type'].startswith('ai_')):
-                    raise ValueError(f'{node["type"]} requires an explicit real run; preview never invokes external services or mutations')
                 previous = next((s for s in replay['steps'] if s['node_id'] == node['id']), None) if replay else None
                 writes_dataset = node['type'] == 'write_dataset' or (
                     node['type'] == 'deduplicate' and node['config'].get('quarantine_dataset_name'))
@@ -303,7 +317,7 @@ class Workflows:
                         step['ai_calls'] = calls
                     materializations = []
                     output = self.execute_node(w, node, inputs, pinned, calls, fresh_ai=fresh, run_id=run['id'],
-                                               preview=preview, materializations=materializations)
+                                               materializations=materializations)
                     if materializations:
                         step['datasets_written'] = materializations
                     if calls:
@@ -320,35 +334,28 @@ class Workflows:
                 step.update(status=status, **error, traceback=''.join(traceback.format_exception(type(exc), exc, exc.__traceback__))[-8000:])
                 run.update(status=status, **error)
             step['duration_ms'] = round((time.perf_counter() - started) * 1000, 3)
-            if not preview:
-                traces = step.get('ai_calls', [])
-                step['ai_call_count'] = sum(not t.get('replayed') for t in traces)
-                step['cache_hit_count'] = sum(bool(t.get('cache_hit')) for t in traces if not t.get('replayed'))
-                step['review_count'] = sum(row.get('needs_review') is True for row in step['output']) if node['type'] == 'ai_classify' else 0
-                step['usage'] = token_usage(traces)
-                run['ai_call_count'] += step['ai_call_count']
-                run['cache_hit_count'] += step['cache_hit_count']
-                run['token_count'] += step['usage']['total_tokens']
-                step['diff'] = diff_rows(inputs, step['output'])
-                for side in ('input', 'output', 'ai_calls', 'diff'):
-                    if side in step:
-                        rows = step.pop(side)
-                        step[side + '_count'] = len(rows)
-                        if rows or side in ('input', 'output'):
-                            step[side + '_revision_id'] = self.store.write_snapshot(w, rows)
+            traces = step.get('ai_calls', [])
+            step['ai_call_count'] = sum(not t.get('replayed') for t in traces)
+            step['cache_hit_count'] = sum(bool(t.get('cache_hit')) for t in traces if not t.get('replayed'))
+            step['review_count'] = sum(row.get('needs_review') is True for row in step['output']) if node['type'] == 'ai_classify' else 0
+            step['usage'] = token_usage(traces)
+            run['ai_call_count'] += step['ai_call_count']
+            run['cache_hit_count'] += step['cache_hit_count']
+            run['token_count'] += step['usage']['total_tokens']
+            step['diff'] = diff_rows(inputs, step['output'])
+            for side in ('input', 'output', 'ai_calls', 'diff'):
+                if side in step:
+                    rows = step.pop(side)
+                    step[side + '_count'] = len(rows)
+                    if rows or side in ('input', 'output'):
+                        step[side + '_revision_id'] = self.store.write_snapshot(w, rows)
             run['steps'].append(step)
-            if not preview:
-                self.store.put('run', run, w)
+            self.store.put('run', run, w)
             if run['status'] in ('failed','cancelled'):
                 break
         if run['status'] == 'running':
             run['status'] = 'succeeded'
         run['finished_at'] = now()
-        if not preview:
-            self.store.put('run', run, w)
-            self.store.audit(w, 'workflow_run', run_id=run['id'], workflow_id=flow.get('id'), status=run['status'], replayed_from=run.get('replayed_from'))
-        if preview:
-            if run['status'] == 'failed':
-                raise ValueError(run['error'])
-            return {'steps': run['steps'], 'rows': outputs.get(ordered[-1]['id'], source) if ordered else source}
+        self.store.put('run', run, w)
+        self.store.audit(w, 'workflow_run', run_id=run['id'], workflow_id=flow.get('id'), status=run['status'], replayed_from=run.get('replayed_from'))
         return run

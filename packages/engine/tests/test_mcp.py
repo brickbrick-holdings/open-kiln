@@ -94,6 +94,7 @@ def test_http_mcp_business_queries_jobs_scope_and_audit(engine):
                     break
                 await asyncio.sleep(.03)
             assert status['status'] == 'succeeded'
+            assert status['trigger_source'] == 'mcp'
             action_resp = rest.post(f'/workspaces/{workspace}/ontology/actions', json={
                 'name': 'Manual payment fixture', 'object_type_id': invoice['id'], 'kind': 'update',
                 'config': {'allowed_properties': ['status']}, 'execution_mode': 'auto'})

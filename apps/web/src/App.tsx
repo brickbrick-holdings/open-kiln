@@ -30,6 +30,7 @@ import { OperatorApps, Runs, Settings } from "./Operations";
 
 const currentRoute = () => window.location.pathname + window.location.search;
 const Docs = lazy(() => import("./Docs"));
+const Lineage = lazy(() => import("./Lineage"));
 export function App() {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
@@ -361,6 +362,8 @@ export function App() {
               <Suspense fallback={<p role="status">Loading documentation…</p>}>
                 <Docs slug={path.slice("/docs/".length).replace(/\/$/, "") || "quickstart"} />
               </Suspense>
+            ) : activePath === "/lineage" ? (
+              <Suspense fallback={<p role="status">Loading lineage…</p>}><Lineage /></Suspense>
             ) : activePath === "/ontology" ? (
               <OntologyPage />
             ) : activePath === "/workflows" ? (
