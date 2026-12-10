@@ -49,10 +49,12 @@ export function ReviewQueue({ base }: { base: string }) {
         <Empty title={`No ${status.toLowerCase()} drafts`} />
       )}
       {reviews.data?.map((item) => (
-        <article key={item.id}>
+        <article key={item.id} data-kiln-entity="review" data-kiln-id={item.id}>
           <div className="draft-line">
             <button
               className="draft-label"
+              aria-label={item.label}
+              data-kiln-action="toggle-review"
               aria-expanded={expanded === item.id}
               onClick={() => setExpanded(expanded === item.id ? "" : item.id)}
             >
@@ -65,12 +67,16 @@ export function ReviewQueue({ base }: { base: string }) {
             {item.status === "pending" && (
               <div className="actions">
                 <Button
+                  aria-label="Reject"
+                  data-kiln-action="reject"
                   disabled={busy}
                   onClick={() => void decide(item.id, false)}
                 >
                   <X size={14} /> Reject
                 </Button>
                 <Button
+                  aria-label="Approve"
+                  data-kiln-action="approve"
                   kind="execute"
                   disabled={busy}
                   onClick={() => void decide(item.id, true)}

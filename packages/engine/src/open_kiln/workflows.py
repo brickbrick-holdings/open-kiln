@@ -1,90 +1,21 @@
 """Validated deterministic DAG execution with immutable snapshots and replay."""
-import ast
 import copy
 import json
-import operator
 import re
-import regex as bounded_regex
 import time
 import traceback
 import platform
 import duckdb
-from collections import Counter, defaultdict
+from collections import Counter
+from uuid import NAMESPACE_URL, uuid5
+from .silver import deduplicate_rows
+from .row_ops import ROW_TRANSFORMS, filter_row, formula_tree, transform_rows
 from .structured import output_validator
 from .ingestion import schema, schema_diff
 from .security import check_url, request_json
 from .storage import now, uid, dumps
 from .ai import AIError
 from .jobs import JobCancelled, check_cancelled, failure
-
-
-OPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv, ast.Mod: operator.mod, ast.Pow: operator.pow, ast.Eq: operator.eq, ast.NotEq: operator.ne, ast.Gt: operator.gt, ast.GtE: operator.ge, ast.Lt: operator.lt, ast.LtE: operator.le}
-
-
-def formula_tree(expression):
-    if not isinstance(expression, str) or len(expression) > 2000:
-        raise ValueError('Formula must contain at most 2000 characters')
-    try:
-        tree = ast.parse(expression, mode='eval')
-    except SyntaxError:
-        raise ValueError('Invalid formula syntax') from None
-    allowed = (ast.Expression, ast.BinOp, ast.UnaryOp, ast.BoolOp, ast.Compare, ast.Name, ast.Load, ast.Constant, ast.IfExp, ast.And, ast.Or, ast.Not, ast.USub, ast.UAdd, *OPS.keys())
-    nodes = list(ast.walk(tree))
-    if len(nodes) > 100 or any(not isinstance(node, allowed) for node in nodes):
-        raise ValueError('Formula permits column names, arithmetic, comparisons and boolean expressions only')
-    if any(isinstance(n, ast.Name) and n.id.startswith('_') for n in nodes):
-        raise ValueError('Reserved formula names are forbidden')
-    return tree.body
-
-
-def calculate(node, row):
-    if isinstance(node, ast.Constant):
-        return node.value
-    if isinstance(node, ast.Name):
-        if node.id not in row:
-            raise ValueError(f'Formula column {node.id} does not exist')
-        return row[node.id]
-    if isinstance(node, ast.BinOp):
-        left, right = calculate(node.left, row), calculate(node.right, row)
-        if not isinstance(left, (int, float)) or not isinstance(right, (int, float)):
-            raise ValueError('Formula arithmetic operands must be numbers')
-        if isinstance(node.op, ast.Pow) and (abs(right) > 10 or abs(left) > 1e12):
-            raise ValueError('Formula exponent exceeds safety bound')
-        return OPS[type(node.op)](left, right)
-    if isinstance(node, ast.UnaryOp):
-        value = calculate(node.operand, row)
-        return not value if isinstance(node.op, ast.Not) else -value if isinstance(node.op, ast.USub) else +value
-    if isinstance(node, ast.BoolOp):
-        values = [bool(calculate(n, row)) for n in node.values]
-        return all(values) if isinstance(node.op, ast.And) else any(values)
-    if isinstance(node, ast.IfExp):
-        return calculate(node.body if calculate(node.test, row) else node.orelse, row)
-    if isinstance(node, ast.Compare):
-        left = calculate(node.left, row)
-        for op, right_node in zip(node.ops, node.comparators):
-            right = calculate(right_node, row)
-            if not OPS[type(op)](left, right):
-                return False
-            left = right
-        return True
-    raise ValueError('Unsupported formula expression')
-
-
-def filter_row(row, cfg):
-    col, op = cfg.get('column'), cfg.get('operator')
-    if col not in row:
-        raise ValueError(f'Filter column {col} does not exist')
-    value, target = row[col], cfg.get('value')
-    if op == 'is_null':
-        return value is None
-    if op == 'contains':
-        return target in value if isinstance(value, (dict, list)) else str(target) in str(value) if value is not None else False
-    ops = {'eq': operator.eq, 'ne': operator.ne, 'gt': operator.gt, 'gte': operator.ge, 'lt': operator.lt, 'lte': operator.le}
-    if op not in ops:
-        raise ValueError('Invalid filter operator')
-    if value is None and op not in ('eq', 'ne'):
-        return False
-    return ops[op](value, target)
 
 
 def diff_rows(inputs, outputs):
@@ -138,6 +69,10 @@ class Workflows:
             raise ValueError('A draft write must finish its branch because its approved output is unavailable during this run.')
         if len(by_id) != len(spec['nodes']):
             raise ValueError('Workflow node IDs must be unique')
+        outputs = {n['config'].get('dataset_name') for n in spec['nodes'] if n['type'] == 'write_dataset'}
+        if any(n['config'].get('quarantine_dataset_name') in outputs for n in spec['nodes']
+               if n['type'] == 'deduplicate' and n['config'].get('quarantine_dataset_name')):
+            raise ValueError('The quarantine dataset must be separate from workflow output datasets')
         ordered, visiting, done = [], set(), set()
         def visit(ident):
             if ident in visiting:
@@ -155,7 +90,7 @@ class Workflows:
                 from .templates import UNBOUND_PROMPT, UNBOUND_URL
                 if cfg.get('prompt') == UNBOUND_PROMPT or cfg.get('url') == UNBOUND_URL:
                     raise ValueError('Configure the imported endpoint or AI prompt before running this workflow.')
-            required = {'filter': ['column', 'operator'], 'join': ['dataset_id', 'left_on', 'right_on', 'how'], 'aggregate': ['group_by', 'aggregations'], 'formula': ['column', 'expression'], 'regex': ['source_column', 'pattern', 'output_column'], 'http': ['url', 'method', 'output_column'], 'write_ontology': ['object_type_id'], 'ai_extract': ['source_column', 'prompt', 'output_schema'], 'ai_enrich': ['source_column', 'prompt', 'output_schema'], 'ai_classify': ['source_column', 'prompt', 'labels', 'threshold']}
+            required = {'filter': ['column', 'operator'], 'join': ['dataset_id', 'left_on', 'right_on', 'how'], 'aggregate': ['group_by', 'aggregations'], 'formula': ['column', 'expression'], 'regex': ['source_column', 'pattern', 'output_column'], 'deduplicate': ['key_columns'], 'write_dataset': ['dataset_name'], 'http': ['url', 'method', 'output_column'], 'write_ontology': ['object_type_id'], 'ai_extract': ['source_column', 'prompt', 'output_schema'], 'ai_enrich': ['source_column', 'prompt', 'output_schema'], 'ai_classify': ['source_column', 'prompt', 'labels', 'threshold']}
             if typ not in required or any(k not in cfg for k in required[typ]):
                 raise ValueError(f'Invalid configuration for {typ}')
             if cfg.get('column') == '_lineage' or cfg.get('output_column') == '_lineage':
@@ -203,91 +138,55 @@ class Workflows:
             visit(ident)
         return ordered
 
-    def execute_node(self, w, node, rows, pinned, ai_calls, fresh_ai=False, run_id=None):
+    def materialize(self, w, node_id, run_id, name, rows, mode, primary_key=None, protected_inputs=()):
+        # A repeated job delivery for one run/node must not append its rows twice.
+        origin = {'id': uuid5(NAMESPACE_URL, dumps([w, run_id, node_id])).hex,
+                  'run_id': run_id, 'node_id': node_id}
+        with self.store.lock:
+            try:
+                return self.store.get('workflow_materialization', origin['id'], w)
+            except KeyError:
+                pass
+            matches = [item for item in self.store.list('dataset', w) if item['name'] == name]
+            if len(matches) > 1:
+                raise ValueError(f'More than one dataset is named {name!r}; choose a unique target name')
+            dataset_id = matches[0]['id'] if matches else None
+            if dataset_id in protected_inputs:
+                raise ValueError('The quarantine dataset must be separate from workflow input datasets')
+            item = self.ontology.ingestion.ingest(
+                w, name, rows, primary_key=primary_key, mode=mode, dataset_id=dataset_id,
+                trusted=True, infer_primary_key=False, workflow_origin=origin)
+            return {**origin, 'dataset_id': item['id'], 'revision_id': item['revision_id']}
+
+    def execute_node(self, w, node, rows, pinned, ai_calls, fresh_ai=False, run_id=None,
+                     *, preview=False, materializations=None):
         from .reviews import needs_review, request_node
         cfg, typ = node['config'], node['type']
         if needs_review(node):
             if rows:
                 request_node(self.store, w, node, rows, run_id)
             return []
-        if typ == 'filter':
-            return [r for r in rows if filter_row(r, cfg)]
-        if typ == 'formula':
-            tree = formula_tree(cfg['expression'])
-            return [{**r, cfg['column']: calculate(tree, r)} for r in rows]
-        if typ == 'regex':
-            pattern = bounded_regex.compile(cfg['pattern'])
-            out = []
-            for row in rows:
-                if cfg['source_column'] not in row:
-                    raise ValueError('Regex source column does not exist')
-                text = str(row.get(cfg['source_column']) or '')
-                if len(text) > 100000:
-                    raise ValueError('Regex input exceeds 100,000 character limit')
-                match = pattern.search(text, timeout=.1)
-                out.append({**row, cfg['output_column']: match.group(cfg.get('group', 0)) if match else None})
-            return out
-        if typ == 'join':
-            right = self.store.rows(pinned[cfg['dataset_id']])
-            right_schema = self.store.get('revision', pinned[cfg['dataset_id']], w)['schema']
-            right_names = list(dict.fromkeys([c['name'] for c in right_schema] + [k for r in right for k in r if k != '_lineage']))
-            used = {k for r in rows for k in r}
-            right_map = {}
-            for key in right_names:
-                output_key = key
-                if output_key in used:
-                    output_key = key + '_right'
-                    suffix = 2
-                    while output_key in used:
-                        output_key = key + '_right_' + str(suffix)
-                        suffix += 1
-                right_map[key] = output_key
-                used.add(output_key)
-            index = defaultdict(list)
-            for r in right:
-                if cfg['right_on'] not in r:
-                    raise ValueError('Join right column does not exist')
-                if r[cfg['right_on']] is not None:
-                    index[str(r[cfg['right_on']])].append(r)
-            out = []
-            for left in rows:
-                if cfg['left_on'] not in left:
-                    raise ValueError('Join left column does not exist')
-                matches = index.get(str(left[cfg['left_on']]), []) if left[cfg['left_on']] is not None else []
-                if not matches and cfg['how'] == 'left':
-                    out.append({**left, **{output_key: None for output_key in right_map.values()}})
-                for r in matches:
-                    merged = dict(left)
-                    for key, output_key in right_map.items():
-                        merged[output_key] = r.get(key)
-                    merged['_lineage'] = left.get('_lineage', []) + r.get('_lineage', [])
-                    out.append(merged)
-                    if len(out) > 100000:
-                        raise ValueError('Join exceeds 100,000 output rows')
-            return out
-        if typ == 'aggregate':
-            groups = defaultdict(list)
-            for row in rows:
-                if any(col not in row for col in cfg['group_by']):
-                    raise ValueError('Aggregate group column does not exist')
-                groups[tuple(row[k] for k in cfg['group_by'])].append(row)
-            if not rows and not cfg['group_by']:
-                groups[()] = []
-            out = []
-            for key, group in groups.items():
-                result = dict(zip(cfg['group_by'], key))
-                for agg in cfg['aggregations']:
-                    if agg['op'] == 'count':
-                        value = len(group) if agg.get('column') in (None, '', '*') else sum(r.get(agg['column']) is not None for r in group)
-                    else:
-                        if any(agg['column'] not in r for r in group):
-                            raise ValueError('Aggregate column does not exist')
-                        values = [r[agg['column']] for r in group if r[agg['column']] is not None]
-                        value = None if not values else sum(values) if agg['op'] == 'sum' else sum(values) / len(values) if agg['op'] == 'avg' else min(values) if agg['op'] == 'min' else max(values)
-                    result[agg['as']] = value
-                result['_lineage'] = [ref for r in group for ref in r.get('_lineage', [])]
-                out.append(result)
-            return out
+        if typ in ROW_TRANSFORMS:
+            if typ == 'join':
+                revision = pinned[cfg['dataset_id']]
+                return transform_rows(typ, cfg, rows, self.store.rows(revision),
+                                      self.store.get('revision', revision, w)['schema'])
+            return transform_rows(typ, cfg, rows)
+        if typ == 'deduplicate':
+            kept, rejected = deduplicate_rows(rows, cfg)
+            if cfg.get('quarantine_dataset_name') and not preview:
+                receipt = self.materialize(w, node['id'], run_id, cfg['quarantine_dataset_name'],
+                                           rejected, 'replace', protected_inputs=pinned)
+                if materializations is not None:
+                    materializations.append({**receipt, 'role': 'quarantine', 'input_rows': len(rejected)})
+            return kept
+        if typ == 'write_dataset':
+            if not preview:
+                receipt = self.materialize(w, node['id'], run_id, cfg['dataset_name'], rows,
+                                           cfg.get('mode', 'replace'), cfg.get('primary_key'))
+                if materializations is not None:
+                    materializations.append({**receipt, 'role': 'output', 'input_rows': len(rows)})
+            return rows
         if typ == 'http':
             out = []
             for row in rows:
@@ -389,7 +288,9 @@ class Workflows:
                 if preview and (node['type'] in ('http', 'write_ontology') or node['type'].startswith('ai_')):
                     raise ValueError(f'{node["type"]} requires an explicit real run; preview never invokes external services or mutations')
                 previous = next((s for s in replay['steps'] if s['node_id'] == node['id']), None) if replay else None
-                if replay and not fresh and (node['type'] in ('http', 'write_ontology') or node['type'].startswith('ai_')):
+                writes_dataset = node['type'] == 'write_dataset' or (
+                    node['type'] == 'deduplicate' and node['config'].get('quarantine_dataset_name'))
+                if replay and not fresh and (writes_dataset or node['type'] in ('http', 'write_ontology') or node['type'].startswith('ai_')):
                     if not previous or previous['status'] != 'completed':
                         raise ValueError('Replay has no recorded successful output for this external step; choose fresh replay')
                     output = self.page(w, previous, 'output')[0]
@@ -400,7 +301,11 @@ class Workflows:
                     calls = []
                     if node['type'].startswith('ai_'):
                         step['ai_calls'] = calls
-                    output = self.execute_node(w, node, inputs, pinned, calls, fresh_ai=fresh, run_id=run['id'])
+                    materializations = []
+                    output = self.execute_node(w, node, inputs, pinned, calls, fresh_ai=fresh, run_id=run['id'],
+                                               preview=preview, materializations=materializations)
+                    if materializations:
+                        step['datasets_written'] = materializations
                     if calls:
                         step['ai_calls'] = calls
                 if len(output) > 100000:

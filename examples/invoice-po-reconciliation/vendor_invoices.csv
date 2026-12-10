@@ -1,0 +1,6 @@
+invoice_id,po_id,vendor_code,invoiced_cents,vendor_note,classification,confidence,needs_review
+INV-101,PO-101,SEDGE,12500,Single delivery confirmed by receiving.,,,
+INV-102,PO-102,DELTA,41500,Unapproved rush freight added to the total.,,,
+INV-103,PO-999,SOL,9600,Buyer gave verbal authorization with no purchase order on file.,,,
+INV-104,PO-103,SOL,50000,This invoice may duplicate an earlier payment for the same shipment.,,,
+INV-105,PO-104,LARCH,21000,Order was reassigned and our billing vendor code changed.,,,

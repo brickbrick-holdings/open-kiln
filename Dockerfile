@@ -16,10 +16,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 OPEN_KILN_CLOUD=1 OPEN_KILN_DAT
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends libstdc++6 && rm -rf /var/lib/apt/lists/*
 COPY packages/engine /app/engine
+COPY docs/wiki /app/engine/src/open_kiln/wiki
 COPY requirements-engine.lock /app/requirements-engine.lock
 RUN pip install --no-cache-dir -c /app/requirements-engine.lock /app/engine && useradd --uid 10001 --create-home kiln && mkdir /data && chown kiln:kiln /data
 COPY --from=web /src/apps/web/dist /app/web
-COPY examples/agency-ops-seed /app/examples/agency-ops-seed
+COPY examples /app/examples
 COPY scripts/docker_entry.py /app/docker_entry.py
 USER kiln
 VOLUME ["/data"]

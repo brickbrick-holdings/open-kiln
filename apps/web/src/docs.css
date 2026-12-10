@@ -1,0 +1,110 @@
+.docs-layout {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  min-height: calc(100dvh - 40px);
+}
+.docs-nav {
+  background: var(--surface);
+  border-right: 1px solid var(--line);
+  padding: 24px 0;
+}
+.docs-nav h2,
+.docs-actions,
+.docs-actions a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.docs-nav h2 {
+  padding: 0 18px 16px;
+  font-size: 13px;
+}
+.docs-nav ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.docs-nav a {
+  display: block;
+  padding: 9px 18px;
+  border-left: 2px solid transparent;
+}
+.docs-nav a:hover {
+  text-decoration: underline;
+}
+.docs-nav a[aria-current="page"] {
+  border-color: var(--brick);
+  color: var(--brick);
+  background: var(--paper);
+  font-weight: 600;
+}
+.docs-page {
+  min-width: 0;
+  padding: clamp(16px, 4vw, 46px);
+}
+.docs-actions {
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 28px;
+  font-size: 12px;
+}
+.docs-actions a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  min-height: 32px;
+}
+.docs-actions [role="status"] {
+  color: var(--muted);
+}
+.docs-article {
+  max-width: 76ch;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.docs-article > * + * {
+  margin-top: 1em;
+}
+.docs-article h1 {
+  font-size: clamp(24px, 3vw, 34px);
+}
+.docs-article h2 {
+  font-size: 20px;
+}
+.docs-article li {
+  margin-block: 6px;
+  line-height: 1.55;
+}
+.docs-article a {
+  color: var(--brick);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.docs-article code {
+  background: var(--surface);
+  padding-inline: 3px;
+}
+.docs-article pre code {
+  padding: 0;
+}
+@media (max-width: 700px) {
+  .docs-layout {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+  }
+  .docs-nav {
+    padding: 14px 10px;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .docs-nav h2 {
+    padding: 0 6px 8px;
+  }
+  .docs-nav ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 6px;
+  }
+  .docs-nav a {
+    padding: 6px;
+  }
+}

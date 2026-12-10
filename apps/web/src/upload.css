@@ -1,0 +1,33 @@
+.upload-options, .upload-results {
+  display: grid;
+  gap: 12px;
+  padding: 16px 20px;
+}
+.upload-results ul {
+  max-height: 28vh;
+  overflow: auto;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.upload-results li {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.upload-results progress {
+  width: 100%;
+  height: 4px;
+  accent-color: var(--brick);
+}
+.upload-file-status {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+.upload-file-status strong {
+  overflow-wrap: anywhere;
+}
+.upload-results > button {
+  justify-self: end;
+}

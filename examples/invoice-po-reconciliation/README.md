@@ -1,0 +1,8 @@
+# Invoice and purchase order reconciliation
+
+From the repository root, run `python examples/load.py invoice-po-reconciliation` and select **Invoice and purchase order reconciliation**. For another engine or a protected instance, see the [loader options](../README.md).
+
+1. Open **Purchase order matches** in Apps. The loader ran **Match invoices to purchase orders**. Its left join retains invoices whose PO is missing, and its formula compares vendor codes and integer amounts in cents. Inspect `INV-102` for a 4000-cent difference, `INV-103` for the missing order and `INV-105` for a vendor mismatch. Both `INV-101` and `INV-104` match numerically. The latter's vendor note mentions a possible duplicate payment.
+2. Configure a reachable model in AI settings, then run **Flag invoice exceptions for human review**. The classifier reads each invoice, its matched PO fields and the vendor note. A mismatch, a non-clear classification, or confidence below 0.8 flags the row. The run records the model's actual responses. Each uncached invoice requests one completion.
+3. Open the pending draft in **Apps** and inspect the proposed classifications. Approving the draft writes the results to the **Reconciled invoice** object type. **Invoice exceptions** shows rows where `needs_review` is true. Explore the linked purchase order and source lineage before making a decision.
+4. To clear an investigated invoice, choose **Resolve invoice exception** for its record, submit `{"needs_review": false}` and approve the resulting draft. The invoice then leaves the queue. Running the matching workflow again rebuilds the worksheet from the original CSVs and resets its triage fields.

@@ -71,12 +71,16 @@ function RoiReceipt({ base }: { base: string }) {
         </div>
         <div className="actions">
           <Button
+            aria-label="Markdown"
+            data-kiln-action="markdown"
             disabled={busy || !data}
             onClick={() => void exportFile("markdown")}
           >
             <Download size={14} /> Markdown
           </Button>
           <Button
+            aria-label="CSV"
+            data-kiln-action="csv"
             disabled={busy || !data}
             onClick={() => void exportFile("csv")}
           >
@@ -216,6 +220,7 @@ export function Runs() {
               <span>Status</span>
               <select
                 value={status}
+                aria-label="Run status" data-kiln-action="filter-run-status"
                 onChange={(e) => setStatus(e.target.value)}
               >
                 {[
@@ -270,6 +275,8 @@ export function Runs() {
                 <div className="flow-actions">
                   {active(run.status) ? (
                     <Button
+                      aria-label="Cancel run"
+                      data-kiln-action="cancel-run"
                       disabled={busy}
                       onClick={() =>
                         void perform(
@@ -284,6 +291,8 @@ export function Runs() {
                     <>
                       <label className="check">
                         <input
+                          aria-label="Repeat external calls"
+                          data-kiln-action="edit-repeat-external-calls"
                           type="checkbox"
                           checked={fresh}
                           onChange={(e) => setFresh(e.target.checked)}
@@ -291,6 +300,8 @@ export function Runs() {
                         Repeat external calls
                       </label>
                       <Button
+                        aria-label="Replay run"
+                        data-kiln-action="replay-run"
                         disabled={busy}
                         onClick={async () => {
                           const next = await perform(

@@ -12,7 +12,12 @@ export default defineConfig(({ mode }) => {
     server: {
       port: 5173,
       strictPort: true,
-      proxy: { "/api": engine, "/mcp": engine },
+      proxy: {
+        "/api": engine,
+        "/mcp": engine,
+        "^/docs/[a-z-]+\\.md(?:\\?|$)": engine,
+        "^/llms(?:-full)?\\.txt(?:\\?|$)": engine,
+      },
     },
     clearScreen: false,
     envPrefix: ["VITE_", "TAURI_ENV_"],

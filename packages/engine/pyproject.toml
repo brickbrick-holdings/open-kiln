@@ -20,7 +20,7 @@ open-kiln = "open_kiln.__main__:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-open_kiln = ["sample/*.csv"]
+open_kiln = ["sample/*.csv", "wiki/*.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

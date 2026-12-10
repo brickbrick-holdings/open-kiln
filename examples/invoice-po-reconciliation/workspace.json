@@ -1,0 +1,39 @@
+{
+  "name": "Invoice and purchase order reconciliation",
+  "datasets": [
+    {"name": "Vendor invoices", "file": "vendor_invoices.csv", "primary_key": "invoice_id"},
+    {"name": "Purchase orders", "file": "purchase_orders.csv", "primary_key": "po_id"}
+  ],
+  "prepare": "match-orders.json",
+  "object_types": [
+    {
+      "name": "Reconciled invoice", "dataset_id": "Reconciliation worksheet", "primary_key": "invoice_id",
+      "properties": {
+        "invoice_id": "string", "po_id": "string", "vendor_code": "string", "invoiced_cents": "integer",
+        "ordered_cents": "integer", "po_vendor_code": "string", "vendor_note": "string", "match_status": "string",
+        "classification": "string", "confidence": "number", "needs_review": "boolean"
+      }
+    },
+    {
+      "name": "Purchase order", "dataset_id": "Purchase orders", "primary_key": "po_id",
+      "properties": {"po_id": "string", "po_vendor_code": "string", "ordered_cents": "integer"}
+    }
+  ],
+  "links": [
+    {
+      "name": "Order invoices", "cardinality": "1:N", "source_type_id": "Purchase order",
+      "source_property": "po_id", "target_type_id": "Reconciled invoice", "target_property": "po_id"
+    }
+  ],
+  "views": [
+    {"name": "Purchase order matches", "object_type_id": "Reconciled invoice", "kind": "table", "config": {}},
+    {"name": "Invoice exceptions", "object_type_id": "Reconciled invoice", "kind": "review", "config": {"review_column": "needs_review"}}
+  ],
+  "workflows": ["flag-exceptions.json"],
+  "actions": [
+    {
+      "name": "Resolve invoice exception", "object_type_id": "Reconciled invoice", "kind": "update",
+      "execution_mode": "draft_review", "config": {"allowed_properties": ["needs_review"]}
+    }
+  ]
+}

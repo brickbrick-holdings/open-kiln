@@ -7,6 +7,7 @@ import os
 import re
 from pathlib import Path
 from urllib.parse import urlparse
+from typing import Literal
 from fastapi import FastAPI, APIRouter, File, Form, UploadFile, Request, HTTPException
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -16,6 +17,7 @@ from .ai import AI
 from .ingestion import Ingestion, parse_file
 from .models import WorkspaceSpec, RowsSpec, SourceSpec, ObjectTypeSpec, LinkTypeSpec, ActionTypeSpec, ActionRequest, WorkflowSpec, CompileRequest, ReplayRequest, ViewSpec, AISettings
 from .ontology import Ontology
+from .reference import reference_router
 from .security import MAX_BYTES, check_url, env_value, source_headers
 from .storage import Store, StoreProtocol, now, uid
 from .jobs import JobRunner
@@ -112,17 +114,36 @@ def create_app(data_dir=None, web_dir=None, *, store: StoreProtocol | None = Non
         return ingestion.ingest(w, **spec.model_dump())
 
     @router.post('/workspaces/{w}/ingest/file')
-    async def ingest_file(w: str, file: UploadFile = File(...), name: str | None = Form(None)):
+    async def ingest_file(w: str, request: Request, file: UploadFile = File(...), name: str | None = Form(None),
+                          dataset_id: str | None = Form(None), mode: str | None = Form(None),
+                          primary_key: str | None = Form(None)):
         workspace(w)
+        def option(key, form_value):
+            query_value = request.query_params.get(key)
+            if form_value is not None and query_value is not None and form_value != query_value:
+                raise ValueError(f'Conflicting form and query values for {key}')
+            return form_value if form_value is not None else query_value
+
+        dataset_id = option('dataset_id', dataset_id)
+        mode = option('mode', mode) or 'replace'
+        if mode not in ('replace', 'append', 'upsert'):
+            raise ValueError('Upload mode must be replace, append or upsert')
+        primary_key = option('primary_key', primary_key)
+        name = option('name', name)
+        label = None if dataset_id and not name else Path((name or file.filename or 'Dataset').replace('\\', '/')).name
+        if label is not None and (not label.strip() or len(label) > 200):
+            raise ValueError('Dataset name must be 1 to 200 characters')
         data = await file.read(MAX_BYTES + 1)
-        label = Path((name or file.filename or 'Dataset').replace('\\', '/')).name
         try:
             rows = parse_file(file.filename, data)
         except ValueError:
             raise
         except Exception:
             raise ValueError('File parsing failed; verify the format and file contents') from None
-        return ingestion.ingest(w, label, rows)
+        # A raw union can contain duplicate business IDs across otherwise unique files.
+        # Only an explicitly supplied or existing primary key constrains file appends.
+        return ingestion.ingest(w, label, rows, primary_key=primary_key, mode=mode, dataset_id=dataset_id,
+                                infer_primary_key=mode != 'append')
 
     @router.get('/workspaces/{w}/datasets/{d}/revisions')
     def revisions(w: str, d: str):
@@ -351,6 +372,12 @@ def create_app(data_dir=None, web_dir=None, *, store: StoreProtocol | None = Non
         workspace(w)
         return store.list('workflow', w)
 
+    @router.get('/workspaces/{w}/workflows/{ident}/export')
+    def workflow_export(w: str, ident: str, format: Literal["python", "yaml", "json"] = "json"):
+        from .export import export_workflow
+        workspace(w)
+        return export_workflow(store, w, ident, format)
+
     def save_workflow(w, spec, ident=None):
         data = spec.model_dump()
         workflows.validate(w, data)
@@ -504,6 +531,7 @@ def create_app(data_dir=None, web_dir=None, *, store: StoreProtocol | None = Non
     add_delete_routes(router, store)
     from .agency import agency_router
     router.include_router(agency_router(store, workflows, apply_reviewed_action))
+    app.include_router(reference_router(store))
     app.include_router(router)
     for extension in extra_routers or ():
         app.include_router(extension)

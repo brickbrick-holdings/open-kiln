@@ -69,7 +69,7 @@ class Node(Model):
     position: Position | None = None
     execution_mode: Literal['draft_review', 'auto'] = 'draft_review'
     id: str = Field(min_length=1, max_length=100)
-    type: Literal['filter', 'join', 'aggregate', 'formula', 'regex', 'http', 'write_ontology', 'ai_extract', 'ai_classify', 'ai_enrich']
+    type: Literal['filter', 'join', 'aggregate', 'formula', 'regex', 'deduplicate', 'write_dataset', 'http', 'write_ontology', 'ai_extract', 'ai_classify', 'ai_enrich']
     label: str
     inputs: list[str] = Field(default_factory=list)
     config: dict[str, Any] = Field(default_factory=dict)
@@ -107,7 +107,7 @@ class ViewSpec(WorkspaceSpec):
 
 
 class AISettings(Model):
-    provider: Literal['local', 'openai', 'anthropic', 'gemini']
+    provider: Literal['local', 'openai', 'anthropic', 'gemini', 'deepseek', 'openrouter']
     base_url: str
     model: str = Field(min_length=1, max_length=200)
     api_key: str | None = None

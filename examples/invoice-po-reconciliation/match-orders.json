@@ -1,0 +1,24 @@
+{
+  "name": "Match invoices to purchase orders",
+  "dataset_id": "Vendor invoices",
+  "nodes": [
+    {
+      "id": "match_po", "type": "join", "label": "Look up the invoice's purchase order",
+      "inputs": [],
+      "config": {"dataset_id": "Purchase orders", "left_on": "po_id", "right_on": "po_id", "how": "left"}
+    },
+    {
+      "id": "match_status", "type": "formula", "label": "Check order, vendor and amount",
+      "inputs": ["match_po"],
+      "config": {
+        "column": "match_status",
+        "expression": "'missing_po' if ordered_cents == None else ('vendor_mismatch' if vendor_code != po_vendor_code else ('amount_mismatch' if invoiced_cents != ordered_cents else 'matched'))"
+      }
+    },
+    {
+      "id": "worksheet", "type": "write_dataset", "label": "Build the reconciliation worksheet",
+      "inputs": ["match_status"],
+      "config": {"dataset_name": "Reconciliation worksheet", "mode": "replace", "primary_key": "invoice_id"}
+    }
+  ]
+}

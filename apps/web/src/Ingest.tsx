@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Cable, Database, Plus, RefreshCw, Upload, X } from "lucide-react";
-import { api, date, post, short } from "./api";
+import { api, asError, date, post, short } from "./api";
 import type { Dataset, Row } from "./api";
+import { ErrorBanner } from "./ErrorBanner";
+import { uploadFiles } from "./uploadFiles";
+import type { UploadMode, UploadProgress } from "./uploadFiles";
+import "./upload.css";
 import {
   Button,
   Collection,
@@ -32,9 +36,13 @@ export function Ingest() {
   const [offset, setOffset] = useState(0);
   const [tab, setTab] = useState("Rows");
   const [dialog, setDialog] = useState<"add" | "upload" | "connect" | null>(
-    null,
+    () => new URLSearchParams(location.search).get("upload") === "1" ? "upload" : null,
   );
   const [dragging, setDragging] = useState(false);
+  const [uploadMode, setUploadMode] = useState<UploadMode>("separate");
+  const [combinedName, setCombinedName] = useState("");
+  const [uploads, setUploads] = useState<{ name: string; progress: UploadProgress }[]>([]);
+  const uploading = useRef(false);
   const [job, setJob] = useState<{
     id: string;
     source: string;
@@ -66,18 +74,28 @@ export function Ingest() {
     setOffset(0);
     setTab("Rows");
   }
-  const upload = async (file: File) => {
-    const form = new FormData();
-    form.append("file", file);
-    const result = await perform(
-      () => api<Dataset>(base + "/ingest/file", { method: "POST", body: form }),
-      "Imported " + file.name,
-    );
-    if (result) {
-      selectDataset(result.id);
-      setDialog(null);
-    }
+  const openUpload = () => {
+    setUploads([]);
+    setUploadMode("separate");
+    setCombinedName("");
+    setDialog("upload");
+  };
+  const upload = async (selected: FileList | null) => {
+    const files = Array.from(selected ?? []);
+    if (!files.length || busy || uploading.current) return;
+    uploading.current = true;
     if (fileInput.current) fileInput.current.value = "";
+    setUploads(files.map((file) => ({ name: file.name, progress: { status: "Queued" } })));
+    try {
+      const datasetId = await perform(() => uploadFiles(
+        files, uploadMode, combinedName,
+        (body) => api<Dataset>(base + "/ingest/file", { method: "POST", body }),
+        (index, progress) => setUploads((rows) => rows.map((row, i) => i === index ? { ...row, progress } : row)),
+      ));
+      if (datasetId) selectDataset(datasetId);
+    } finally {
+      uploading.current = false;
+    }
   };
   const sync = async (s: Row) => {
     const res = await perform(() => post(base + "/sources/" + s.id + "/sync"));
@@ -125,16 +143,18 @@ export function Ingest() {
   return (
     <>
       <Heading title="Data">
-        <Button onClick={() => setDialog("upload")}>
+        <Button aria-label="Upload" data-kiln-action="upload" onClick={openUpload}>
           <Upload size={14} />
           Upload
         </Button>
-        <Button onClick={() => setDialog("connect")}>
+        <Button aria-label="Connect" data-kiln-action="connect" onClick={() => setDialog("connect")}>
           <Cable size={14} />
           Connect
         </Button>
         {syncSource && syncSource.kind !== "webhook" && (
           <Button
+            aria-label="Sync source"
+            data-kiln-action="sync-source"
             disabled={busy || !!syncing}
             onClick={() => void sync(syncSource)}
           >
@@ -163,6 +183,7 @@ export function Ingest() {
           <div className="rail-toolbar">
             <h2>Library</h2>
             <button
+              data-kiln-action="add-data-or-source"
               className="icon-button"
               aria-label="Add data or source"
               onClick={() => setDialog("add")}
@@ -230,7 +251,7 @@ export function Ingest() {
                   Last sync <time>{date(source.last_sync_at)}</time>
                 </span>
                 {source.dataset_id && (
-                  <Button onClick={() => selectDataset(source.dataset_id)}>
+                  <Button aria-label="Open dataset" data-kiln-action="open-dataset" onClick={() => selectDataset(source.dataset_id)}>
                     Open dataset
                   </Button>
                 )}
@@ -321,6 +342,8 @@ export function Ingest() {
                         </span>
                         <div className="actions">
                           <Button
+                            aria-label="Previous"
+                            data-kiln-action="previous"
                             disabled={offset === 0 || preview.loading}
                             onClick={() =>
                               setOffset((v) => Math.max(0, v - 100))
@@ -329,6 +352,8 @@ export function Ingest() {
                             Previous
                           </Button>
                           <Button
+                            aria-label="Next"
+                            data-kiln-action="next"
                             disabled={
                               offset + 100 >= preview.data.total ||
                               preview.loading
@@ -348,7 +373,7 @@ export function Ingest() {
                   <div className="table-region">
                     <table>
                       <thead>
-                        <tr>
+                        <tr data-kiln-entity="table-header" aria-label="Schema headings">
                           <th>Column</th>
                           <th>Type</th>
                           <th>Nullable</th>
@@ -357,7 +382,8 @@ export function Ingest() {
                       </thead>
                       <tbody>
                         {dataset.schema.map((c) => (
-                          <tr key={c.name}>
+                          <tr key={c.name} data-kiln-entity="dataset-column" data-kiln-id={c.name}
+                            aria-label={`Column ${c.name}`}>
                             <td>{c.name}</td>
                             <td>{c.type}</td>
                             <td>{c.nullable ? "Yes" : "No"}</td>
@@ -394,8 +420,8 @@ export function Ingest() {
             <Empty
               title="No dataset selected"
               action={
-                <Button onClick={() => setDialog("upload")}>
-                  <Upload size={14} /> Upload a file
+                <Button aria-label="Upload files" data-kiln-action="upload-files" onClick={openUpload}>
+                  <Upload size={14} /> Upload files
                 </Button>
               }
             />
@@ -411,14 +437,14 @@ export function Ingest() {
                 ? "Upload data"
                 : "Add to library"
           }
-          onClose={() => setDialog(null)}
+          onClose={() => { if (!uploading.current) setDialog(null); }}
         >
           {dialog === "add" ? (
             <div className="dialog-content actions">
-              <Button onClick={() => setDialog("upload")}>
-                <Upload size={15} /> Upload file
+              <Button aria-label="Upload files" data-kiln-action="upload-files" onClick={openUpload}>
+                <Upload size={15} /> Upload files
               </Button>
-              <Button onClick={() => setDialog("connect")}>
+              <Button aria-label="Connect source" data-kiln-action="connect-source" onClick={() => setDialog("connect")}>
                 <Cable size={15} /> Connect source
               </Button>
             </div>
@@ -432,8 +458,37 @@ export function Ingest() {
               }}
             />
           ) : (
+            <>
+            <div className="upload-options">
+              <Field label="Upload mode">
+                <select
+                  aria-label="Upload mode"
+                  data-kiln-action="select-upload-mode"
+                  value={uploadMode}
+                  disabled={busy}
+                  onChange={(e) => setUploadMode(e.target.value as UploadMode)}
+                >
+                  <option value="separate">Separate datasets (one per file)</option>
+                  <option value="combine">Combine into one dataset (append/union)</option>
+                </select>
+              </Field>
+              {uploadMode === "combine" && (
+                <Field label="Combined dataset name" hint="Defaults to the first successfully imported filename.">
+                  <input
+                    aria-label="Combined dataset name"
+                    data-kiln-action="name-combined-dataset"
+                    maxLength={200}
+                    value={combinedName}
+                    disabled={busy}
+                    onChange={(e) => setCombinedName(e.target.value)}
+                  />
+                </Field>
+              )}
+            </div>
             <section
               className={"import-zone " + (dragging ? "dragging" : "")}
+              data-kiln-action="drop-files"
+              aria-label="Drop data files"
               onDragOver={(e) => {
                 e.preventDefault();
                 setDragging(true);
@@ -442,24 +497,43 @@ export function Ingest() {
               onDrop={(e) => {
                 e.preventDefault();
                 setDragging(false);
-                if (!busy && e.dataTransfer.files[0])
-                  void upload(e.dataTransfer.files[0]);
+                void upload(e.dataTransfer.files);
               }}
             >
               <Upload size={22} />
-              <h2>Drop a file here</h2>
+              <h2>Drop files here</h2>
               <p>CSV, JSON, JSONL, XLSX, Parquet, SQLite, PDF or EML</p>
               <input
                 ref={fileInput}
                 type="file"
-                aria-label="Choose data file"
+                multiple
+                data-kiln-action="choose-files"
+                aria-label="Choose data files"
                 disabled={busy}
                 accept=".csv,.json,.jsonl,.ndjson,.xlsx,.parquet,.sqlite,.sqlite3,.db,.pdf,.eml"
                 onChange={(e) => {
-                  if (e.target.files?.[0]) void upload(e.target.files[0]);
+                  void upload(e.target.files);
                 }}
               />
             </section>
+            {uploads.length > 0 && (
+              <div className="upload-results" aria-live="polite">
+                <ul aria-label="File upload results">
+                  {uploads.map(({ name, progress }, index) => (
+                    <li key={index} data-kiln-entity="upload-file">
+                      <div className="upload-file-status">
+                        <strong>{name}</strong>
+                        <span>{progress.status}</span>
+                      </div>
+                      {progress.status === "Uploading" && <progress aria-label={`Importing ${name}`} />}
+                      {progress.status === "Failed" && <ErrorBanner error={asError(progress.error)} />}
+                    </li>
+                  ))}
+                </ul>
+                <Button aria-label="Done" data-kiln-action="done" disabled={busy} onClick={() => setDialog(null)}>Done</Button>
+              </div>
+            )}
+            </>
           )}
         </Dialog>
       )}
@@ -476,6 +550,7 @@ function SourceForm({
   onSaved: (id: string) => void;
 }) {
   const { busy, perform } = useApp();
+  const hosted = import.meta.env.VITE_CLOUD_MODE === "true" || !!document.querySelector('meta[name="kiln-core-entry"]');
   const [name, setName] = useState("");
   const [kind, setKind] = useState("rest");
   const [config, setConfig] = useState<Row>({ url: "", mode: "replace" });
@@ -502,6 +577,7 @@ function SourceForm({
       className="editor-section"
       actions={
         <button
+          data-kiln-action="close-source-form"
           className="icon-button"
           aria-label="Close source form"
           onClick={onClose}
@@ -532,7 +608,7 @@ function SourceForm({
             >
               <option value="rest">REST API</option>
               <option value="sheets">Published Google Sheet</option>
-              <option value="sqlite">SQLite database</option>
+              {!hosted && <option value="sqlite">SQLite database</option>}
               <option value="postgres">PostgreSQL database</option>
               <option value="webhook">Incoming webhook</option>
             </select>
@@ -590,12 +666,13 @@ function SourceForm({
               <div className="wide">
                 <h3>Request headers</h3>
                 <p className="field-hint">
-                  For secrets, use an engine environment reference such as{" "}
+                  {hosted ? "Add credentials in Workspace Secrets, then reference them here, for example " : "For secrets, use an engine environment reference such as "}
                   <code>{"${CRM_TOKEN}"}</code>. Saved secrets are redacted.
                 </p>
                 {headers.map((h, i) => (
                   <div className="inline-fields" key={i}>
                     <input
+                      data-kiln-action="edit-header-name"
                       aria-label={`Header ${i + 1} name`}
                       placeholder="Authorization"
                       value={h.name}
@@ -608,6 +685,7 @@ function SourceForm({
                       }
                     />
                     <input
+                      data-kiln-action="edit-header-value"
                       aria-label={`Header ${i + 1} value`}
                       placeholder="${CRM_TOKEN}"
                       autoComplete="off"
@@ -621,6 +699,8 @@ function SourceForm({
                       }
                     />
                     <Button
+                      aria-label="Remove"
+                      data-kiln-action="remove"
                       onClick={() =>
                         setHeaders((items) => items.filter((_, j) => j !== i))
                       }
@@ -630,6 +710,8 @@ function SourceForm({
                   </div>
                 ))}
                 <Button
+                  aria-label="Add header"
+                  data-kiln-action="add-header"
                   onClick={() =>
                     setHeaders((v) => [...v, { name: "", value: "" }])
                   }
@@ -664,8 +746,8 @@ function SourceForm({
           {kind === "postgres" && (
             <>
               <Field
-                label="Connection environment variable"
-                hint="Set the connection string on the engine host. Enter its variable name here."
+                label={hosted ? "Connection secret name" : "Connection environment variable"}
+                hint={hosted ? "Save the connection string in Workspace Secrets and enter its name here." : "Set the connection string on the engine host. Enter its variable name here."}
               >
                 <input
                   value={config.dsn_env ?? ""}
@@ -685,9 +767,9 @@ function SourceForm({
           )}
           {kind === "webhook" && (
             <Field
-              label="Secret environment variable"
+              label={hosted ? "Webhook secret name" : "Secret environment variable"}
               wide
-              hint="Set this variable on the engine host. Send its value in the X-Webhook-Secret header."
+              hint={hosted ? "Save a value in Workspace Secrets. Send that value in the X-Webhook-Secret header." : "Set this variable on the engine host. Send its value in the X-Webhook-Secret header."}
             >
               <input
                 value={config.secret_env ?? ""}
@@ -699,8 +781,8 @@ function SourceForm({
           )}
         </div>
         <div className="form-footer">
-          <Button onClick={onClose}>Cancel</Button>
-          <Button type="submit" disabled={busy}>
+          <Button aria-label="Cancel" data-kiln-action="cancel" onClick={onClose}>Cancel</Button>
+          <Button aria-label="Save source" data-kiln-action="save-source" type="submit" disabled={busy}>
             Save source
           </Button>
         </div>

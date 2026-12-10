@@ -1,0 +1,23 @@
+{
+  "name": "Clean and publish suppliers",
+  "dataset_id": "Suppliers - Bronze",
+  "nodes": [
+    {
+      "id": "latest_supplier",
+      "type": "deduplicate",
+      "label": "Keep the latest supplier and quarantine rejected rows",
+      "inputs": [],
+      "config": {
+        "key_columns": ["supplier_id"], "keep": "latest_by_column", "latest_by_column": "updated_at",
+        "quarantine_dataset_name": "Suppliers - Quarantine"
+      }
+    },
+    {
+      "id": "save_suppliers",
+      "type": "write_dataset",
+      "label": "Publish the Silver supplier register",
+      "inputs": ["latest_supplier"],
+      "config": {"dataset_name": "Suppliers - Silver", "mode": "replace", "primary_key": "supplier_id"}
+    }
+  ]
+}

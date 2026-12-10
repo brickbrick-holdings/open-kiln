@@ -89,7 +89,7 @@ export function OperatorApps() {
   return (
     <>
       <Heading title="Apps">
-        <Button onClick={() => setEditing((v) => !v)}>
+        <Button aria-label="Create view" data-kiln-action="create-view" onClick={() => setEditing((v) => !v)}>
           <Plus size={15} /> Create view
         </Button>
       </Heading>
@@ -193,6 +193,8 @@ export function OperatorApps() {
                         {items.map((row, i) => (
                           <button
                             className="board-record"
+                            data-kiln-entity="board-record" data-kiln-action="open-record"
+                            aria-label={`Open record ${valueText(row[type?.primary_key ?? "id"] ?? Object.values(row)[0])}`}
                             key={i}
                             onClick={() => setRecord(row)}
                           >
@@ -254,6 +256,8 @@ export function OperatorApps() {
               title="Build a view for daily operations"
               action={
                 <Button
+                  aria-label="Create view"
+                  data-kiln-action="create-view"
                   onClick={() => setEditing(true)}
                   disabled={!ontology.data?.object_types.length}
                 >
@@ -387,6 +391,7 @@ function ViewEditor({
           {filters.map((f, i) => (
             <div className="filter-row" key={i}>
               <select
+                data-kiln-action="edit-filter-property"
                 aria-label={`Filter ${i + 1} property`}
                 value={f.column}
                 onChange={(e) =>
@@ -404,6 +409,7 @@ function ViewEditor({
                 ))}
               </select>
               <select
+                data-kiln-action="edit-filter-operation"
                 aria-label={`Filter ${i + 1} operation`}
                 value={f.operator}
                 onChange={(e) =>
@@ -428,6 +434,7 @@ function ViewEditor({
                 ))}
               </select>
               <input
+                data-kiln-action="edit-filter-value"
                 aria-label={`Filter ${i + 1} value`}
                 disabled={f.operator === "is_null"}
                 value={valueText(f.value)}
@@ -440,6 +447,7 @@ function ViewEditor({
                 }
               />
               <button
+                data-kiln-action="remove-filter"
                 className="icon-button"
                 aria-label={`Remove filter ${i + 1}`}
                 type="button"
@@ -450,6 +458,8 @@ function ViewEditor({
             </div>
           ))}
           <Button
+            aria-label="Add filter"
+            data-kiln-action="add-filter"
             onClick={() =>
               setFilters((v) => [
                 ...v,
@@ -460,8 +470,8 @@ function ViewEditor({
             <Plus size={14} /> Add filter
           </Button>
           <div className="form-footer">
-            <Button onClick={onClose}>Cancel</Button>
-            <Button type="submit" disabled={busy || !typeId}>
+            <Button aria-label="Cancel" data-kiln-action="cancel" onClick={onClose}>Cancel</Button>
+            <Button aria-label="Create view" data-kiln-action="create-view" type="submit" disabled={busy || !typeId}>
               Create view
             </Button>
           </div>
@@ -470,6 +480,15 @@ function ViewEditor({
     </Dialog>
   );
 }
+const providerDefaults: Record<string, { url: string; model: string }> = {
+  local: { url: "http://127.0.0.1:1234/v1", model: "local-model" },
+  openai: { url: "https://api.openai.com/v1", model: "gpt-4o-mini" },
+  anthropic: { url: "https://api.anthropic.com/v1", model: "claude-haiku-4-5" },
+  gemini: { url: "https://generativelanguage.googleapis.com/v1beta", model: "gemini-2.5-flash" },
+  deepseek: { url: "https://api.deepseek.com/v1", model: "deepseek-chat" },
+  openrouter: { url: "https://openrouter.ai/api/v1", model: "deepseek/deepseek-chat-v3-0324" },
+};
+
 export function Settings() {
   const { workspace, busy, perform } = useApp();
   const settingsPath = `/workspaces/${workspace.id}/settings/ai`;
@@ -523,18 +542,13 @@ export function Settings() {
                   value={draft.provider}
                   onChange={(e) => {
                     const p = e.target.value;
+                    setKey("");
                     setDraft((d) => ({
                       ...d,
                       provider: p,
-                      base_url:
-                        p === "local"
-                          ? "http://127.0.0.1:1234/v1"
-                          : p === "openai"
-                            ? "https://api.openai.com/v1"
-                            : p === "anthropic"
-                              ? "https://api.anthropic.com/v1"
-                              : "https://generativelanguage.googleapis.com/v1beta",
-                      model: "",
+                      base_url: providerDefaults[p].url,
+                      model: providerDefaults[p].model,
+                      api_key_configured: false,
                     }));
                     setEdited(true);
                   }}
@@ -545,6 +559,8 @@ export function Settings() {
                   <option value="openai">OpenAI</option>
                   <option value="anthropic">Anthropic</option>
                   <option value="gemini">Google Gemini</option>
+                  <option value="deepseek">DeepSeek</option>
+                  <option value="openrouter">OpenRouter</option>
                 </select>
               </Field>
               <Field
@@ -606,7 +622,7 @@ export function Settings() {
                   "No saved API key"
                 )}
               </span>
-              <Button type="submit" disabled={busy}>
+              <Button aria-label="Save provider settings" data-kiln-action="save-provider-settings" type="submit" disabled={busy}>
                 <Save size={15} /> Save provider settings
               </Button>
             </div>
@@ -650,7 +666,7 @@ export function Settings() {
                 onChange={(e) => setToken(e.target.value)}
               />
             </Field>
-            <Button type="submit" disabled={busy}>
+            <Button aria-label="Apply session token" data-kiln-action="apply-session-token" type="submit" disabled={busy}>
               Apply session token <ExternalLink size={14} />
             </Button>
           </Form>

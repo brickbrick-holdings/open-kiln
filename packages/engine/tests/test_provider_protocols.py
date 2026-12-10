@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from open_kiln.app import create_app
 
 
-@pytest.mark.parametrize('provider', ['local', 'openai', 'anthropic', 'gemini'])
+@pytest.mark.parametrize('provider', ['local', 'openai', 'anthropic', 'gemini', 'deepseek', 'openrouter'])
 def test_real_adapter_and_fresh_replay_keep_pinned_rows_bypass_cache(tmp_path, monkeypatch, provider):
     class Handler(BaseHTTPRequestHandler):
         calls = 0
@@ -27,8 +27,17 @@ def test_real_adapter_and_fresh_replay_keep_pinned_rows_bypass_cache(tmp_path, m
                 response = {'candidates': [{'content': {'parts': [{'text': json.dumps(output)}]}}], 'usageMetadata': {'totalTokenCount': 16}}
             else:
                 assert self.path == '/v1/chat/completions'
-                assert body['response_format']['type'] == 'json_schema'
-                response = {'choices': [{'message': {'content': json.dumps(output)}}], 'usage': {'total_tokens': 16}}
+                if provider == 'deepseek':
+                    assert body['response_format'] == {'type': 'json_object'}
+                    assert body['max_tokens'] == 4096 and 'max_completion_tokens' not in body
+                    assert 'JSON Schema' in body['messages'][0]['content']
+                else:
+                    assert body['response_format']['type'] == 'json_schema'
+                    if provider == 'openrouter':
+                        assert body['provider'] == {'require_parameters': True}
+                if provider in ('deepseek', 'openrouter'):
+                    assert self.headers['Authorization'] == 'Bearer test-only-provider-key'
+                response = {'choices': [{'message': {'content': json.dumps(output)}}], 'usage': {'prompt_tokens': 12, 'completion_tokens': 4, 'total_tokens': 16}}
             payload = json.dumps(response).encode()
             self.send_response(200)
             self.send_header('Content-Type', 'application/json')
@@ -59,6 +68,8 @@ def test_real_adapter_and_fresh_replay_keep_pinned_rows_bypass_cache(tmp_path, m
             assert replay['input_revision_id'] == original['input_revision_id']
             assert replay['steps'][0]['output'][0]['text'] == 'Original input'
             assert replay['steps'][0]['output'][0]['amount'] == 2
+            if provider in ('deepseek', 'openrouter'):
+                assert replay['steps'][0]['usage'] == {'input_tokens': 12, 'output_tokens': 4, 'total_tokens': 16}
             assert Handler.calls == 2
             assert replay['steps'][0]['ai_calls'][0]['cache_hit'] is False
             assert 'test-only-provider-key' not in json.dumps(replay)

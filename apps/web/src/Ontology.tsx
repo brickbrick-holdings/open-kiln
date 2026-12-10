@@ -37,7 +37,7 @@ export function OntologyPage() {
     );
   const [editor, setEditor] = useState<
     "type" | "edit" | "link" | "action" | null
-  >(null);
+  >(params.get("create") === "type" ? "type" : null);
   const [search, setSearch] = useState(""),
     [query, setQuery] = useState(""),
     [record, setRecord] = useState<Row | null>(null);
@@ -115,11 +115,13 @@ export function OntologyPage() {
             setRecord(null);
           }}
         />
-        <Button onClick={() => setEditor("link")} disabled={!types.length}>
+        <Button aria-label="Relationship" data-kiln-action="relationship" onClick={() => setEditor("link")} disabled={!types.length}>
           <Link2 size={14} />
           Relationship
         </Button>
         <Button
+          aria-label="Object type"
+          data-kiln-action="object-type"
           onClick={() => setEditor("type")}
           disabled={!datasets.data?.length}
         >
@@ -176,7 +178,7 @@ export function OntologyPage() {
                 <h2>{type.name}</h2>
                 <code>v{type.version}</code>
                 <div className="actions">
-                  <Button onClick={() => setEditor("edit")}>
+                  <Button aria-label="Edit mapping" data-kiln-action="edit-mapping" onClick={() => setEditor("edit")}>
                     Edit mapping
                   </Button>
                   <DeleteButton
@@ -212,6 +214,7 @@ export function OntologyPage() {
                     <label className="search-input">
                       <Search size={14} />
                       <input
+                        data-kiln-action="edit-search-objects"
                         aria-label="Search objects"
                         value={search}
                         placeholder={"Find " + type.name + "…"}
@@ -241,7 +244,7 @@ export function OntologyPage() {
                 <div className="table-region">
                   <table>
                     <thead>
-                      <tr>
+                      <tr data-kiln-entity="table-header" aria-label="Property headings">
                         <th>Property</th>
                         <th>Source column</th>
                         <th>Type</th>
@@ -250,7 +253,8 @@ export function OntologyPage() {
                     </thead>
                     <tbody>
                       {type.properties.map((p) => (
-                        <tr key={p.name}>
+                        <tr key={p.name} data-kiln-entity="property" data-kiln-id={p.name}
+                          aria-label={`Property ${p.name}`}>
                           <td>{p.name}</td>
                           <td>{p.source_column}</td>
                           <td>{p.type}</td>
@@ -288,7 +292,7 @@ export function OntologyPage() {
                     <Empty
                       title="No relationships"
                       action={
-                        <Button onClick={() => setEditor("link")}>
+                        <Button aria-label="Define relationship" data-kiln-action="define-relationship" onClick={() => setEditor("link")}>
                           Define relationship
                         </Button>
                       }
@@ -298,7 +302,7 @@ export function OntologyPage() {
               )}
               {tab === "Actions" && (
                 <div className="padded">
-                  <Button onClick={() => setEditor("action")}>
+                  <Button aria-label="Define action" data-kiln-action="define-action" onClick={() => setEditor("action")}>
                     <Plus size={14} /> Define action
                   </Button>
                   {actions.map((a) => (
@@ -336,6 +340,8 @@ export function OntologyPage() {
               title="No object types"
               action={
                 <Button
+                  aria-label="Map a dataset"
+                  data-kiln-action="map-a-dataset"
                   onClick={() => setEditor("type")}
                   disabled={!datasets.data?.length}
                 >
@@ -456,6 +462,7 @@ function TypeEditor({
       className="editor-section"
       actions={
         <button
+          data-kiln-action="close-object-form"
           className="icon-button"
           aria-label="Close object form"
           onClick={onClose}
@@ -534,6 +541,7 @@ function TypeEditor({
         {properties.map((p, i) => (
           <div className="mapping-grid" key={i}>
             <select
+              data-kiln-action="edit-property-source-column"
               aria-label={`Property ${i + 1} source column`}
               value={p.source_column}
               onChange={(e) => patch(i, { source_column: e.target.value })}
@@ -547,6 +555,7 @@ function TypeEditor({
                 ))}
             </select>
             <input
+              data-kiln-action="edit-property-name"
               aria-label={`Property ${i + 1} name`}
               value={p.name}
               onChange={(e) => {
@@ -556,6 +565,7 @@ function TypeEditor({
               required
             />
             <select
+              data-kiln-action="edit-property-type"
               aria-label={`Property ${i + 1} type`}
               value={p.type}
               onChange={(e) => patch(i, { type: e.target.value })}
@@ -566,6 +576,7 @@ function TypeEditor({
             </select>
             <label className="check">
               <input
+                data-kiln-action="edit-property-required"
                 type="checkbox"
                 aria-label={`Property ${i + 1} required`}
                 checked={!!p.required}
@@ -574,6 +585,7 @@ function TypeEditor({
               <span className="mobile-label">Required</span>
             </label>
             <button
+              data-kiln-action="remove-property"
               className="icon-button"
               aria-label={`Remove property ${p.name}`}
               type="button"
@@ -586,6 +598,8 @@ function TypeEditor({
           </div>
         ))}
         <Button
+          aria-label="Add property"
+          data-kiln-action="add-property"
           onClick={() =>
             setProperties((ps) => [
               ...ps,
@@ -596,8 +610,10 @@ function TypeEditor({
           <Plus size={14} /> Add property
         </Button>
         <div className="form-footer">
-          <Button onClick={onClose}>Cancel</Button>
+          <Button aria-label="Cancel" data-kiln-action="cancel" onClick={onClose}>Cancel</Button>
           <Button
+            aria-label="Save object type"
+            data-kiln-action="save-object-type"
             type="submit"
             disabled={busy || !datasetId || !properties.length}
           >
@@ -635,6 +651,7 @@ function LinkEditor({
       className="editor-section"
       actions={
         <button
+          data-kiln-action="close-relationship-form"
           className="icon-button"
           aria-label="Close relationship form"
           onClick={onClose}
@@ -730,8 +747,8 @@ function LinkEditor({
           )}
         </div>
         <div className="form-footer">
-          <Button onClick={onClose}>Cancel</Button>
-          <Button type="submit" disabled={busy}>
+          <Button aria-label="Cancel" data-kiln-action="cancel" onClick={onClose}>Cancel</Button>
+          <Button aria-label="Save relationship" data-kiln-action="save-relationship" type="submit" disabled={busy}>
             Save relationship
           </Button>
         </div>
@@ -783,6 +800,7 @@ function ActionEditor({
       className="editor-section"
       actions={
         <button
+          data-kiln-action="close-action-form"
           className="icon-button"
           aria-label="Close action form"
           onClick={onClose}
@@ -827,6 +845,8 @@ function ActionEditor({
                     <input
                       type="checkbox"
                       checked={allowed.includes(p.name)}
+                      data-kiln-action="toggle-editable-property"
+                      aria-label={p.name}
                       onChange={(e) =>
                         setAllowed((ps) =>
                           e.target.checked
@@ -870,8 +890,10 @@ function ActionEditor({
           )}
         </div>
         <div className="form-footer">
-          <Button onClick={onClose}>Cancel</Button>
+          <Button aria-label="Cancel" data-kiln-action="cancel" onClick={onClose}>Cancel</Button>
           <Button
+            aria-label="Save action"
+            data-kiln-action="save-action"
             type="submit"
             disabled={busy || (kind === "update" && !allowed.length)}
           >
@@ -960,7 +982,8 @@ export function ObjectInspector({
       aria-label={`${type.name} record ${id}`}
     >
       {trail.length > 0 && (
-        <Button onClick={() => setTrail((path) => path.slice(0, -1))}>
+        <Button aria-label={`Back to ${trail.at(-2)?.type.name ?? initialType.name}`}
+          data-kiln-action="back-to-object" onClick={() => setTrail((path) => path.slice(0, -1))}>
           ← Back to {trail.at(-2)?.type.name ?? initialType.name}
         </Button>
       )}
@@ -970,6 +993,7 @@ export function ObjectInspector({
           <code>{id}</code>
         </div>
         <button
+          data-kiln-action="close-object-inspector"
           className="icon-button"
           ref={closeRef}
           aria-label="Close object inspector"
@@ -1092,7 +1116,9 @@ export function ObjectInspector({
                   : "Requires human approval in Apps → Review queue."}
               </p>
             )}
-            <Button type="submit" kind="execute" disabled={busy || !actionId}>
+            <Button type="submit" kind="execute" disabled={busy || !actionId}
+              aria-label={action?.execution_mode === "auto" ? "Execute action" : "Submit draft"}
+              data-kiln-action="submit-object-action">
               {action?.execution_mode === "auto"
                 ? "Execute action"
                 : "Submit draft"}

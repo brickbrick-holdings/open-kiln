@@ -121,6 +121,8 @@ export function SnapshotPane({
                   : "rows"}
             </span>
             <Button
+              aria-label="Previous page"
+              data-kiln-action="previous-page"
               title="Previous page"
               disabled={offset === 0}
               onClick={() => setOffset(Math.max(0, offset - pageSize))}
@@ -128,6 +130,8 @@ export function SnapshotPane({
               <ChevronLeft size={14} />
             </Button>
             <Button
+              aria-label="Next page"
+              data-kiln-action="next-page"
               title="Next page"
               disabled={offset + pageSize >= total}
               onClick={() => setOffset(offset + pageSize)}
@@ -202,6 +206,8 @@ export function StepResults({
         {steps.map((s, i) => (
           <button
             key={s.node_id}
+            data-kiln-entity="run-step" data-kiln-id={s.node_id}
+            aria-label={s.label} data-kiln-action="inspect-run-step"
             className={s.node_id === step.node_id ? "selected" : ""}
             onClick={() => setSelected(s.node_id)}
           >

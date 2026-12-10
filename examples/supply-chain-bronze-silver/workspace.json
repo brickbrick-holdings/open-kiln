@@ -1,0 +1,27 @@
+{
+  "name": "Supply chain - Bronze to Silver",
+  "datasets": [
+    {"name": "Suppliers - Bronze", "file": "suppliers.csv"},
+    {"name": "Factories", "file": "factories.csv", "primary_key": "factory_id"}
+  ],
+  "prepare": "clean-suppliers.json",
+  "object_types": [
+    {
+      "name": "Supplier", "dataset_id": "Suppliers - Silver", "primary_key": "supplier_id",
+      "properties": {"supplier_id": "string", "supplier_name": "string", "region": "string", "updated_at": "date"}
+    },
+    {
+      "name": "Factory", "dataset_id": "Factories", "primary_key": "factory_id",
+      "properties": {"factory_id": "string", "factory_name": "string", "supplier_id": "string"}
+    }
+  ],
+  "links": [
+    {
+      "name": "Supplier factories", "cardinality": "1:N", "source_type_id": "Supplier",
+      "source_property": "supplier_id", "target_type_id": "Factory", "target_property": "supplier_id"
+    }
+  ],
+  "views": [
+    {"name": "Supplier register", "kind": "table", "object_type_id": "Supplier", "config": {}}
+  ]
+}

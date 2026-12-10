@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
   Download,
@@ -7,7 +7,8 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { api, initializeConnection, post, setSessionConnection } from "./api";
+import { api, asError, initializeConnection, post, setSessionConnection } from "./api";
+import { ErrorBanner } from "./ErrorBanner";
 import type { Row, Workspace } from "./api";
 import {
   AppContext,
@@ -19,20 +20,22 @@ import {
   Inspector,
   ResourceState,
 } from "./ui";
-import { InstrumentBar, Brand, ActiveWorkspace } from "./InstrumentBar";
+import { InstrumentBar, Brand, ActiveWorkspace, DocsLink } from "./InstrumentBar";
 import { EngineConnection } from "./Connections";
+import { stages, useWorkbenchHelper } from "./workbenchNavigation";
 import { Ingest } from "./Ingest";
 import { OntologyPage } from "./Ontology";
 import { Workflows } from "./Workflows";
 import { OperatorApps, Runs, Settings } from "./Operations";
 
 const currentRoute = () => window.location.pathname + window.location.search;
+const Docs = lazy(() => import("./Docs"));
 export function App() {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [ready, setReady] = useState(false),
     [loading, setLoading] = useState(true);
-  const [error, setError] = useState(""),
+  const [error, setError] = useState<Error | null>(null),
     [toast, setToast] = useState("");
   const [busy, setBusy] = useState(false),
     [version, setVersion] = useState(0);
@@ -66,10 +69,10 @@ export function App() {
         (old) =>
           list.find((w) => w.id === (old?.id ?? saved)) ?? list[0] ?? null,
       );
-      setError("");
+      setError(null);
     } catch (e) {
       if (generation === loadGeneration.current) {
-        setError((e as Error).message);
+        setError(asError(e));
         setWorkspace(null);
         setWorkspaces([]);
       }
@@ -94,7 +97,7 @@ export function App() {
       })
       .catch((e) => {
         if (live) {
-          setError(e.message);
+          setError(asError(e));
           setLoading(false);
         }
       });
@@ -122,14 +125,14 @@ export function App() {
       success?: string,
     ): Promise<T | undefined> => {
       setBusy(true);
-      setError("");
+      setError(null);
       try {
         const result = await work();
         setVersion((v) => v + 1);
         if (success) setToast(success);
         return result;
       } catch (e) {
-        setError((e as Error).message);
+        setError(asError(e));
         return undefined;
       } finally {
         setBusy(false);
@@ -200,17 +203,16 @@ export function App() {
     }, "Template exported");
   };
   const path = route.split("?")[0];
-  const activePath = ["/ontology", "/workflows", "/apps", "/runs"].includes(
-    path,
-  )
-    ? path
-    : "/data";
+  const docsRoute = path === "/docs" || path.startsWith("/docs/");
+  const activePath = docsRoute ? "/docs" : stages.find(({ url }) => url === path)?.url ?? "/data";
   const controls = (
     <div className="workspace-manager">
       {workspaces.length > 0 && (
         <div className="workspace-choices">
           {workspaces.map((w) => (
-            <button key={w.id} type="button" onClick={() => choose(w)}>
+            <button key={w.id} type="button" data-kiln-action="select-workspace"
+              data-kiln-entity="workspace" data-kiln-id={w.id} aria-label={w.name}
+              onClick={() => choose(w)}>
               <FolderOpen size={16} />
               <span>{w.name}</span>
               <ActiveWorkspace selected={workspace?.id === w.id} />
@@ -238,6 +240,7 @@ export function App() {
           <div className="template-file">
             <span>{template.name}</span>
             <button
+              data-kiln-action="remove-template"
               className="icon-button"
               type="button"
               aria-label="Remove template"
@@ -248,7 +251,9 @@ export function App() {
           </div>
         )}
         <div className="actions">
-          <Button type="submit" disabled={busy || (!name.trim() && !template)}>
+          <Button type="submit" data-kiln-action="create-workspace"
+            aria-label={template ? "Create from template" : "Create workspace"}
+            disabled={busy || (!name.trim() && !template)}>
             <Plus size={14} />
             {template ? "Create from template" : "Create workspace"}
           </Button>
@@ -256,6 +261,8 @@ export function App() {
             <Upload size={14} />
             Import template
             <input
+              aria-label="Import template"
+              data-kiln-action="edit-import-template"
               type="file"
               accept=".json,application/json"
               onChange={(e) => {
@@ -267,12 +274,12 @@ export function App() {
         </div>
       </Form>
       <div className="workspace-options">
-        <Button disabled={busy} onClick={() => void create(true)}>
+        <Button aria-label="Load sample agency workspace" data-kiln-action="load-sample-agency-workspace" disabled={busy} onClick={() => void create(true)}>
           Load sample agency workspace <ArrowRight size={14} />
         </Button>
         {workspace && (
           <>
-            <Button onClick={() => void exportTemplate()} disabled={busy}>
+            <Button aria-label="Export template" data-kiln-action="export-template" onClick={() => void exportTemplate()} disabled={busy}>
               <Download size={14} />
               Export template
             </Button>
@@ -303,12 +310,21 @@ export function App() {
             setReady(true);
             void load();
           } catch (e) {
-            setError((e as Error).message);
+            setError(asError(e));
           }
         }}
       />
     </div>
   );
+  const currentStage = workspace
+    ? stages.find((stage) => stage.url === activePath)?.id ?? null
+    : null;
+  useWorkbenchHelper({
+    stage: currentStage,
+    workspaceId: workspace?.id ?? null,
+    ready: ready && !loading,
+    busy,
+  }, go);
   const context = {
     workspace: workspace ?? { id: "", name: "", created_at: "" },
     version,
@@ -321,38 +337,31 @@ export function App() {
   };
   return (
     <AppContext.Provider value={context}>
-      <a href="#main" className="skip-link">
+      <a aria-label="Skip to workspace" data-kiln-action="skip-to-workspace" href="#main" className="skip-link">
         Skip to workspace
       </a>
-      {ready && (
+      {ready ? (
         <InstrumentBar
           key={workspace?.id ?? "empty"}
           active={workspace}
           path={activePath}
-          chooseWorkspace={() => setChooser(true)}
+          chooseWorkspace={() => workspace ? setChooser(true) : go("/data")}
           settings={settings}
           openSettings={() => {
             setInspection(null);
             setSettings((v) => !v);
           }}
         />
-      )}
-      {error && (
-        <div className="error-banner" role="alert">
-          <span>{error}</span>
-          <button
-            className="icon-button"
-            aria-label="Dismiss error"
-            onClick={() => setError("")}
-          >
-            <X size={15} />
-          </button>
-        </div>
-      )}
-      {workspace ? (
+      ) : <header className="instrument-bar"><Brand /><div className="instrument-controls"><DocsLink active={docsRoute} /></div></header>}
+      {error && (!docsRoute || workspace) && <ErrorBanner error={error} onDismiss={() => setError(null)} />}
+      {workspace || docsRoute ? (
         <div className="workspace-deck">
-          <main id="main" key={workspace.id + route}>
-            {activePath === "/ontology" ? (
+          <main id="main" data-kiln-stage={docsRoute ? "docs" : currentStage ?? undefined} key={(workspace?.id ?? "") + route}>
+            {docsRoute ? (
+              <Suspense fallback={<p role="status">Loading documentation…</p>}>
+                <Docs slug={path.slice("/docs/".length).replace(/\/$/, "") || "quickstart"} />
+              </Suspense>
+            ) : activePath === "/ontology" ? (
               <OntologyPage />
             ) : activePath === "/workflows" ? (
               <Workflows />
@@ -364,9 +373,10 @@ export function App() {
               <Ingest />
             )}
           </main>
-          {settings && (
+          {settings && workspace && (
             <aside className="settings-dock" aria-label="AI provider settings">
               <button
+                data-kiln-action="close-settings"
                 autoFocus
                 className="dock-close icon-button"
                 onClick={() => setSettings(false)}
@@ -387,7 +397,6 @@ export function App() {
         </div>
       ) : (
         <main className="first-workspace" id="main">
-          {!ready && <Brand />}
           <h1>Workspaces</h1>
           {loading ? <ResourceState loading /> : controls}
         </main>
@@ -405,6 +414,7 @@ export function App() {
         <div className="toast" role="status">
           {toast}
           <button
+            data-kiln-action="dismiss-notification"
             className="icon-button"
             aria-label="Dismiss notification"
             onClick={() => setToast("")}

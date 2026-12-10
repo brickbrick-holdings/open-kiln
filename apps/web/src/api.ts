@@ -1,3 +1,6 @@
+import { parseApiError } from './apiError';
+export { ApiError, asError } from './apiError';
+
 export type Row = Record<string, any>;
 export type Column = {name:string;type:string;nullable?:boolean;primary_key?:boolean};
 export type Dataset = {id:string;name:string;row_count:number;schema:Column[];primary_key:string|null;revision_id:string;created_at:string;updated_at:string;schema_diff?:Row};
@@ -31,9 +34,8 @@ async function request(path:string, options:RequestInit = {}):Promise<Response>{
   if(options.body && !(options.body instanceof FormData)) headers.set('Content-Type','application/json');
   const response=await fetch(`${connection.base_url.replace(/\/$/,'')}/api/v1${path}`,{...options,headers});
   if(!response.ok){
-    let detail=`Request failed (${response.status})`;
-    try {const error=await response.json();detail=typeof error.detail==='string'?error.detail:JSON.stringify(error.detail??error);} catch { /* retain bounded HTTP error */ }
-    throw new Error(detail);
+    const payload: unknown = await response.json().catch(() => null);
+    throw parseApiError(response.status, payload);
   }
   return response;
 }

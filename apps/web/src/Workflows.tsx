@@ -37,6 +37,8 @@ import {
 } from "./ui";
 import { SnapshotPane } from "./Snapshots";
 import { WorkflowCanvas, autoPositions } from "./WorkflowCanvas";
+import { WorkflowDatasetFields } from "./WorkflowDatasetFields";
+import { WorkflowExport } from "./WorkflowExport";
 import {
   isLinearChain,
   moveLinearNode,
@@ -46,11 +48,13 @@ import {
 
 const nodeTypes = [
   ["filter", "Filter rows"],
+  ["deduplicate", "Deduplicate rows"],
   ["join", "Join a dataset"],
   ["aggregate", "Group & aggregate"],
   ["formula", "Calculate a formula"],
   ["regex", "Extract with regex"],
   ["http", "HTTP request"],
+  ["write_dataset", "Write to dataset"],
   ["write_ontology", "Write to ontology"],
   ["ai_extract", "AI extract & structure"],
   ["ai_classify", "AI classify & route"],
@@ -59,6 +63,7 @@ const nodeTypes = [
 const initialConfig = (type: string): Row =>
   ({
     filter: { column: "", operator: "eq", value: "" },
+    deduplicate: { key_columns: [], keep: "first" },
     join: { dataset_id: "", left_on: "", right_on: "", how: "left" },
     aggregate: {
       group_by: [],
@@ -73,6 +78,7 @@ const initialConfig = (type: string): Row =>
       body_columns: [],
     },
     write_ontology: { object_type_id: "" },
+    write_dataset: { dataset_name: "", mode: "replace" },
     ai_extract: {
       source_column: "",
       prompt: "",
@@ -296,10 +302,11 @@ export function Workflows() {
   }
 
   return (
-    <div className="flow-studio">
+    <div className="flow-studio" data-kiln-entity="workflow-studio">
       <Heading title="Workflows">
         <select
           aria-label="Saved workflow"
+          data-kiln-action="select-workflow"
           value={selected}
           onChange={(e) => {
             const w = flows.data?.find((f) => f.id === e.target.value);
@@ -313,19 +320,22 @@ export function Workflows() {
             </option>
           ))}
         </select>
-        <Button onClick={() => open(blankWorkflow(datasets.data?.[0]?.id))}>
+        <Button aria-label="New" data-kiln-action="new-workflow" onClick={() => open(blankWorkflow(datasets.data?.[0]?.id))}>
           <Plus size={14} /> New
         </Button>
-        <Button onClick={() => void save()} disabled={!canSave}>
+        <Button aria-label="Save" data-kiln-action="save-workflow" onClick={() => void save()} disabled={!canSave}>
           <Save size={14} /> Save
         </Button>
         <Button
           kind="execute"
+          data-kiln-action="run-workflow"
+          aria-label={dirty ? "Save & run" : "Run"}
           onClick={() => void execute()}
           disabled={!canSave}
         >
           <Play size={14} /> {dirty ? "Save & run" : "Run"}
         </Button>
+        <WorkflowExport workflow={draft} dirty={dirty} />
       </Heading>
       <ResourceState
         loading={flows.loading && !draft.id}
@@ -347,7 +357,7 @@ export function Workflows() {
             </span>
           </div>
         </div>
-        <Button onClick={() => setOptions(!options)}>
+        <Button data-kiln-action="toggle-workflow-details" aria-label={options ? "Close details" : "Workflow details"} onClick={() => setOptions(!options)}>
           {options ? "Close details" : "Workflow details"}
         </Button>
       </header>
@@ -355,12 +365,16 @@ export function Workflows() {
         <section className="flow-options">
           <Field label="Name">
             <input
+              aria-label="Workflow name"
+              data-kiln-action="set-workflow-name"
               value={draft.name}
               onChange={(e) => update({ name: e.target.value })}
             />
           </Field>
           <Field label="Input dataset">
             <select
+              aria-label="Input dataset"
+              data-kiln-action="set-workflow-input"
               value={draft.dataset_id}
               onChange={(e) => update({ dataset_id: e.target.value })}
             >
@@ -422,6 +436,8 @@ export function Workflows() {
         <div className="actions">
           {mode === "Canvas" && (
             <Button
+              aria-label="Auto-layout"
+              data-kiln-action="layout-workflow"
               onClick={() => {
                 const points = autoPositions(draft.nodes);
                 update({
@@ -437,10 +453,12 @@ export function Workflows() {
               Auto-layout
             </Button>
           )}
-          <Button onClick={() => void previewData()} disabled={!canSave}>
+          <Button aria-label="Preview" data-kiln-action="preview-workflow" onClick={() => void previewData()} disabled={!canSave}>
             <ScanLine size={14} /> Preview
           </Button>
           <Button
+            aria-label="JSON"
+            data-kiln-action="edit-workflow-json"
             onClick={() => {
               setAdvanced(JSON.stringify(definition, null, 2));
               setAdvancedError("");
@@ -454,16 +472,17 @@ export function Workflows() {
         <section className="flow-code">
           <div className="section-head">
             <h2>Workflow JSON</h2>
-            <Button onClick={() => setAdvanced("")}>Close</Button>
+            <Button aria-label="Close" data-kiln-action="close" onClick={() => setAdvanced("")}>Close</Button>
           </div>
           <textarea
             aria-label="Workflow JSON"
+            data-kiln-action="set-workflow-json"
             value={advanced}
             onChange={(e) => setAdvanced(e.target.value)}
             rows={12}
           />
           {advancedError && <p role="alert">{advancedError}</p>}
-          <Button onClick={applyDefinition}>Apply to draft</Button>
+          <Button aria-label="Apply to draft" data-kiln-action="apply-to-draft" onClick={applyDefinition}>Apply to draft</Button>
         </section>
       )}
       <div className="flow-dock">
@@ -471,6 +490,7 @@ export function Workflows() {
           <div className="flow-add">
             <select
               aria-label="Step to add"
+              data-kiln-action="choose-step-type"
               value={addType}
               onChange={(e) => setAddType(e.target.value)}
             >
@@ -480,7 +500,7 @@ export function Workflows() {
                 </option>
               ))}
             </select>
-            <Button onClick={addNode} disabled={!draft.dataset_id}>
+            <Button aria-label="Add step" data-kiln-action="add-workflow-step" onClick={addNode} disabled={!draft.dataset_id}>
               <Plus size={14} /> Add step
             </Button>
           </div>
@@ -512,9 +532,11 @@ export function Workflows() {
               {draft.nodes.map((n, i) => (
                 <div
                   key={n.id}
+                  data-kiln-entity="workflow-step"
+                  data-kiln-id={n.id}
                   className={`step-list-row ${selectedNode === n.id ? "selected" : ""}`}
                 >
-                  <button onClick={() => selectNode(n.id)}>
+                  <button aria-label={`Configure ${n.label}`} data-kiln-action="select-workflow-step" onClick={() => selectNode(n.id)}>
                     <span className="step-number">{i + 1}</span>
                     <span>
                       <strong>{n.label}</strong>
@@ -523,6 +545,7 @@ export function Workflows() {
                   </button>
                   <div>
                     <button
+                      data-kiln-action="move-up"
                       className="icon-button"
                       aria-label={`Move ${n.label} up`}
                       disabled={!linear || i === 0}
@@ -533,6 +556,7 @@ export function Workflows() {
                       <ArrowUp size={14} />
                     </button>
                     <button
+                      data-kiln-action="move-down"
                       className="icon-button"
                       aria-label={`Move ${n.label} down`}
                       disabled={!linear || i === draft.nodes.length - 1}
@@ -583,13 +607,16 @@ export function Workflows() {
               <GitBranch size={16} />
               <input
                 aria-label="Copilot prompt"
+                data-kiln-action="set-workflow-prompt"
                 placeholder="Describe a pipeline or step…"
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
                 required
               />
               <Button
+                aria-label="Compile"
                 type="submit"
+                data-kiln-action="compile-workflow"
                 disabled={busy || !draft.dataset_id || !prompt.trim()}
               >
                 Compile
@@ -603,6 +630,8 @@ export function Workflows() {
                 generated steps?
               </span>
               <Button
+                aria-label="Use generated steps"
+                data-kiln-action="use-generated-steps"
                 onClick={() => {
                   open(generated);
                   setOptions(false);
@@ -611,7 +640,7 @@ export function Workflows() {
               >
                 Use generated steps
               </Button>
-              <Button onClick={() => setGenerated(null)}>Keep draft</Button>
+              <Button aria-label="Keep draft" data-kiln-action="keep-draft" onClick={() => setGenerated(null)}>Keep draft</Button>
             </div>
           )}
         </section>
@@ -635,6 +664,8 @@ export function Workflows() {
                 <div className="flow-config">
                   <Field label="Step name">
                     <input
+                      aria-label="Step name"
+                      data-kiln-action="set-step-name"
                       value={node.label}
                       onChange={(e) =>
                         patchNode(node.id, { label: e.target.value })
@@ -685,6 +716,7 @@ export function Workflows() {
                           <input
                             type="checkbox"
                             checked={node.inputs.includes(n.id)}
+                            aria-label={n.label} data-kiln-action="toggle-node-input"
                             onChange={(e) =>
                               patchNode(node.id, {
                                 inputs: e.target.checked
@@ -698,6 +730,8 @@ export function Workflows() {
                       ))}
                   </details>
                   <Button
+                    aria-label="Remove from draft"
+                    data-kiln-action="remove-from-draft"
                     onClick={() => {
                       const rest = draft.nodes
                         .filter((n) => n.id !== node.id)
@@ -745,6 +779,8 @@ export function Workflows() {
                   title="Preview this workflow"
                   action={
                     <Button
+                      aria-label="Preview data"
+                      data-kiln-action="preview-data"
                       onClick={() => void previewData()}
                       disabled={!canSave}
                     >
@@ -789,6 +825,8 @@ function NodeConfig({
   const column = (key: string, label: string, hint?: string) => (
     <Field key={key} label={label} hint={hint}>
       <input
+        aria-label={label}
+        data-kiln-action={`set-step-${key}`}
         list={`columns-${node.id}`}
         value={c[key] ?? ""}
         onChange={(e) => set(key, e.target.value)}
@@ -797,16 +835,19 @@ function NodeConfig({
   );
   const text = (key: string, label: string, hint?: string) => (
     <Field key={key} label={label} hint={hint}>
-      <input value={c[key] ?? ""} onChange={(e) => set(key, e.target.value)} />
+      <input aria-label={label} data-kiln-action={`set-step-${key}`} value={c[key] ?? ""} onChange={(e) => set(key, e.target.value)} />
     </Field>
   );
   return (
-    <div className="node-config">
+    <div className="node-config" data-kiln-entity="node-inspector" data-kiln-id={node.id}>
       <datalist id={`columns-${node.id}`}>
         {columns.map((col) => (
           <option key={col} value={col} />
         ))}
       </datalist>
+      {(node.type === "deduplicate" || node.type === "write_dataset") && (
+        <WorkflowDatasetFields node={node} datasets={datasets} onChange={onChange} />
+      )}
       {node.type === "filter" && (
         <>
           {column("column", "Column")}
@@ -971,6 +1012,8 @@ function NodeConfig({
                 />
               </Field>
               <Button
+                aria-label="Remove calculation"
+                data-kiln-action="remove-calculation"
                 onClick={() =>
                   set(
                     "aggregations",
@@ -983,6 +1026,8 @@ function NodeConfig({
             </div>
           ))}
           <Button
+            aria-label="Add calculation"
+            data-kiln-action="add-calculation"
             onClick={() =>
               set("aggregations", [
                 ...c.aggregations,
@@ -1203,6 +1248,7 @@ function SchemaEditor({
       {entries.map(([key, p], i) => (
         <div className="schema-field" key={i}>
           <input
+            data-kiln-action="edit-output-field-name"
             aria-label={`Output field ${i + 1} name`}
             value={key}
             onChange={(e) =>
@@ -1215,6 +1261,7 @@ function SchemaEditor({
             }
           />
           <select
+            data-kiln-action="edit-output-field-type"
             aria-label={`Output field ${i + 1} type`}
             value={p.type}
             onChange={(e) =>
@@ -1234,6 +1281,8 @@ function SchemaEditor({
           </select>
           <label className="check">
             <input
+              aria-label="Required"
+              data-kiln-action="edit-required"
               type="checkbox"
               checked={(schema.required ?? []).includes(key)}
               onChange={(e) => update(i, key, p.type, e.target.checked)}
@@ -1241,6 +1290,7 @@ function SchemaEditor({
             Required
           </label>
           <button
+            data-kiln-action="remove-output-field"
             className="icon-button"
             aria-label={`Remove output field ${key}`}
             onClick={() =>
@@ -1260,6 +1310,8 @@ function SchemaEditor({
         </div>
       ))}
       <Button
+        aria-label="Add output field"
+        data-kiln-action="add-output-field"
         onClick={() => {
           const name = `field_${entries.length + 1}`;
           onChange({

@@ -37,7 +37,13 @@ def main() -> None:
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
-    base = f"http://127.0.0.1:{port}/api/v1"
+    origin = f"http://127.0.0.1:{port}"
+    base = origin + "/api/v1"
+
+    def download(path, authenticated=False):
+        headers = {"Authorization": f"Bearer {token}"} if authenticated else {}
+        with urlopen(Request(origin + path, headers=headers), timeout=30) as response:
+            return response.read().decode("utf-8")
 
     def request(method: str, path: str, body=None, authenticated=True):
         headers = {"Accept": "application/json"}
@@ -71,13 +77,34 @@ def main() -> None:
                     assert error.code == 401, f"Wrong unauthenticated status: {error.code}"
                 else:
                     raise AssertionError("Engine allowed unauthenticated workspace access")
+                index = download("/llms.txt")
+                export_page = download("/docs/export.md")
+                assert "/docs/export.md" in index and export_page.startswith("# ")
+                assert export_page.strip() in download("/llms-full.txt")
                 workspace = request("POST", "/workspaces", {"name": "Frozen runtime verification"})["id"]
                 prefix = f"/workspaces/{workspace}"
                 dataset = request("POST", prefix + "/ingest/rows", {"name": "Smoke invoices", "primary_key": "id", "rows": [{"id":"A", "balance":5}, {"id":"B", "balance":0}]})
-                workflow = request("POST", prefix + "/workflows", {"name":"Unpaid invoices", "dataset_id":dataset["id"], "nodes":[{"id":"positive","type":"filter","label":"Positive balance","inputs":[],"config":{"column":"balance","operator":"gt","value":0}}]})
+                workflow = request("POST", prefix + "/workflows", {"name": "Unpaid invoices", "dataset_id": dataset["id"], "nodes": [
+                    {"id": "positive", "type": "filter", "label": "Positive balance", "inputs": [],
+                     "config": {"column": "balance", "operator": "gt", "value": 0}},
+                    {"id": "unique", "type": "deduplicate", "label": "Unique invoices", "inputs": ["positive"],
+                     "config": {"key_columns": ["id"]}},
+                ]})
                 run = request("POST", prefix + f'/workflows/{workflow["id"]}/run?sync=true', {})
                 assert run["status"] == "completed", run.get("error")
                 assert run["steps"][-1]["output_count"] == 1, run
+                export_path = "/api/v1" + prefix + f'/workflows/{workflow["id"]}/export?format=python'
+                script = Path(directory) / "unpaid.py"
+                script.write_text(download(export_path, authenticated=True), encoding="utf-8")
+                invoices = Path(directory) / "invoices.csv"
+                invoices.write_text("id,balance\nD,12\nD,18\nE,0\n", encoding="utf-8")
+                output = Path(directory) / "exported"
+                result = subprocess.run([sys.executable, "-I", str(script), str(invoices), "--output-dir", str(output)],
+                                        cwd=directory, check=True, capture_output=True, text=True, timeout=45)
+                import duckdb
+                parquet = output / json.loads(result.stdout)["outputs"]["unique"]
+                with duckdb.connect() as db:
+                    assert db.execute("SELECT id, balance FROM read_parquet(?)", [str(parquet)]).fetchall() == [("D", 12)]
                 replay = request("POST", prefix + f'/runs/{run["id"]}/replay?sync=true', {})
                 assert replay["status"] == "completed", replay.get("error")
                 object_type = request("POST", prefix + "/ontology/types", {"name":"Invoice", "dataset_id":dataset["id"], "primary_key":"id", "properties":[{"name":"id","source_column":"id","type":"string","required":True},{"name":"balance","source_column":"balance","type":"number"}]})
@@ -88,12 +115,15 @@ def main() -> None:
                 assert sample["datasets"], "Frozen runtime did not include sample files"
                 ai_flow = next(flow for flow in sample["workflows"] if any(node["type"] == "ai_classify" for node in flow["nodes"]))
                 assert ai_flow["nodes"][-1]["type"] == "write_ontology", "Sample AI workflow is not connected to ontology"
+                ai_export = download("/api/v1" + prefix + f'/workflows/{ai_flow["id"]}/export?format=python', authenticated=True)
+                compile(ai_export, "sample-ai-workflow.py", "exec")
                 review = next(view for view in request("GET", prefix + "/views") if view["kind"] == "review")
                 assert request("GET", prefix + f'/views/{review["id"]}/rows')["total"] == 0, "Sample review queue contains fabricated initial AI results"
                 asyncio.run(smoke_mcp(executable, port, workspace, token))
                 ontology = request("GET", prefix + "/ontology")
                 assert any("approve" in action["name"].lower() and action["kind"] == "update" for action in ontology["actions"]), "Sample review queue has no approval action"
-                print("Frozen engine smoke passed: auth, ingest, deterministic run, replay, ontology action, packaged seed and empty AI review queue wiring.", flush=True)
+                print("Frozen engine smoke passed: auth, public reference, downloaded CLI execution, AI script generation, "
+                      "ingest, deterministic run, replay, ontology action, packaged seed and MCP.", flush=True)
             except BaseException:
                 log.flush()
                 print(log_path.read_text(encoding="utf-8", errors="replace")[-12000:].replace(token, "[redacted]"), file=sys.stderr)

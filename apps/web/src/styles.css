@@ -2232,7 +2232,11 @@ legend {
 .instrument-controls {
   gap: 3px;
 }
+.instrument-controls .docs-link[aria-current="page"] {
+  color: var(--brick);
+}
 .instrument-controls button,
+.instrument-controls .docs-link,
 .account-link {
   display: inline-flex;
   align-items: center;
@@ -2698,6 +2702,7 @@ td {
   .instrument-controls {
     justify-self: end;
   }
+  .instrument-controls .docs-link span { display: none; }
   .stage-rail {
     grid-column: 1/-1;
     grid-row: 2;

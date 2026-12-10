@@ -35,7 +35,7 @@ export function EngineConnection({
             onChange={(e) => setToken(e.target.value)}
           />
         </Field>
-        <Button type="submit">Connect</Button>
+        <Button aria-label="Connect" data-kiln-action="connect" type="submit">Connect</Button>
       </Form>
     </details>
   );
@@ -134,10 +134,13 @@ export function McpConnect({ workspaceId }: { workspaceId: string }) {
         )}
         <div className="actions">
           <Button
+            aria-label="Copy configuration"
+            data-kiln-action="copy-configuration"
             onClick={async () => {
               try {
                 await navigator.clipboard.writeText(config);
                 setNotice("Copied");
+                window.dispatchEvent(new CustomEvent("open-kiln:mcp-config-copied", { detail: { workspaceId } }));
               } catch {
                 setNotice(
                   "Clipboard unavailable. Select and copy the configuration above.",

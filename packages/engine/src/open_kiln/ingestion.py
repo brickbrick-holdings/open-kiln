@@ -127,7 +127,8 @@ class Ingestion:
         self.store = store
 
     @mutation
-    def ingest(self, w, name, rows, primary_key=None, mode='replace', dataset_id=None, trusted=False, source=None):
+    def ingest(self, w, name, rows, primary_key=None, mode='replace', dataset_id=None, trusted=False, source=None,
+               *, infer_primary_key=True, workflow_origin=None):
         self.store.get('workspace', w)
         if len(rows) > 100000 or any(not isinstance(r, dict) for r in rows):
             raise ValueError('Dataset must contain at most 100,000 object records')
@@ -136,29 +137,37 @@ class Ingestion:
         if any(not isinstance(k, str) or not k or len(k) > 200 for r in rows for k in r):
             raise ValueError('Column names must be nonempty strings of at most 200 characters')
         previous = self.store.get('dataset', dataset_id, w) if dataset_id else None
+        if previous and name is None:
+            name = previous['name']
         primary_key = primary_key or (previous or {}).get('primary_key')
-        if not primary_key and rows:
+        if infer_primary_key and not primary_key and rows:
             for candidate in [k for k in rows[0] if k == 'id' or k.endswith('_id')]:
                 vals = [r.get(candidate) for r in rows]
-                if all(v is not None for v in vals) and len({str(v) for v in vals}) == len(vals):
+                if all(v is not None and not isinstance(v, (dict, list)) for v in vals) and len({str(v) for v in vals}) == len(vals):
                     primary_key = candidate
                     break
+        if mode == 'upsert' and not primary_key:
+            raise ValueError('Upsert requires a primary key')
         d_id, revision_id = dataset_id or uid(), uid()
         new_rows = []
         for i, row in enumerate(rows):
             ref = {'dataset_id': d_id, 'revision_id': revision_id, 'row': i, **({'source_id': source} if source else {})}
+            if workflow_origin:
+                ref.update(run_id=workflow_origin['run_id'], node_id=workflow_origin['node_id'])
             new_rows.append({**row, '_lineage': [*row.get('_lineage', []), ref]})
         if previous and mode in ('append', 'upsert'):
             existing = self.store.rows(previous['revision_id'])
             if mode == 'append':
                 new_rows = existing + new_rows
             else:
-                if not primary_key:
-                    raise ValueError('Upsert requires a primary key')
+                existing_keys = [r.get(primary_key) for r in existing]
+                if (any(v is None or isinstance(v, (dict, list)) for v in existing_keys)
+                        or len({str(v) for v in existing_keys}) != len(existing_keys)):
+                    raise ValueError('Existing rows must have a non-null, scalar and unique upsert key')
                 merged = {str(r[primary_key]): r for r in existing}
                 for row in new_rows:
-                    if row.get(primary_key) is None:
-                        raise ValueError('Upsert row is missing its primary key')
+                    if row.get(primary_key) is None or isinstance(row[primary_key], (dict, list)):
+                        raise ValueError('Upsert row requires a non-null scalar primary key')
                     merged[str(row[primary_key])] = row
                 new_rows = list(merged.values())
         if primary_key:
@@ -167,6 +176,11 @@ class Ingestion:
                 raise ValueError('Primary key must be non-null, scalar and unique')
         if len(new_rows) > 100000:
             raise ValueError('Dataset exceeds 100,000 row limit')
+        if previous and mode in ('append', 'upsert'):
+            for index, row in enumerate(new_rows):
+                history = row.get('_lineage', [])
+                if history and history[-1].get('revision_id') == revision_id:
+                    history[-1]['row'] = index
         columns = schema(new_rows, primary_key)
         if not new_rows and previous:
             columns = previous['schema']
@@ -175,10 +189,19 @@ class Ingestion:
         diff = schema_diff((previous or {}).get('schema', []), columns)
         stamp = now()
         item = {'id': d_id, 'workspace_id': w, 'name': name, 'row_count': len(new_rows), 'schema': columns, 'primary_key': primary_key, 'revision_id': revision_id, 'created_at': (previous or {}).get('created_at', stamp), 'updated_at': stamp, 'schema_diff': diff}
+        revision = {'id': revision_id, 'dataset_id': d_id, 'row_count': len(new_rows), 'schema': columns, 'schema_diff': diff, 'created_at': stamp, 'parent_revision_id': (previous or {}).get('revision_id')}
+        entries = [('revision', revision), ('dataset', item)]
+        if workflow_origin:
+            revision['workflow_origin'] = workflow_origin
+            entries.append(('workflow_materialization', {**workflow_origin, 'dataset_id': d_id, 'revision_id': revision_id}))
         with self.store.lock:
             self.store.write_revision(revision_id, new_rows)
-            self.store.put('revision', {'id': revision_id, 'dataset_id': d_id, 'row_count': len(new_rows), 'schema': columns, 'schema_diff': diff, 'created_at': stamp, 'parent_revision_id': (previous or {}).get('revision_id')}, w)
-            self.store.put('dataset', item, w)
+            if hasattr(self.store, 'put_many'):
+                self.store.put_many(entries, w)
+            else:
+                # The managed store's outer lock is a PostgreSQL transaction.
+                for kind, record in entries:
+                    self.store.put(kind, record, w)
         return item
 
     def sync(self, w, source):

@@ -5,6 +5,7 @@ import {
   ChevronDown,
   ChevronRight,
   Command,
+  CircleHelp,
   Plug,
   Search,
   SlidersHorizontal,
@@ -13,15 +14,20 @@ import type { Dataset, Ontology, Row, Workspace } from "./api";
 import { api } from "./api";
 import { Dialog, useApp, useResource } from "./ui";
 import { McpConnect } from "./Connections";
+import { OnboardingChecklist } from "./OnboardingChecklist";
 
-export const stages = [
-  { name: "Data", url: "/data" },
-  { name: "Ontology", url: "/ontology" },
-  { name: "Workflows", url: "/workflows" },
-  { name: "Apps", url: "/apps" },
-  { name: "Runs", url: "/runs" },
-];
+import { stages } from "./workbenchNavigation";
 type Entry = { id: string; label: string; group: string; to: string };
+export function DocsLink({ active }: { active: boolean }) {
+  const { navigate } = useApp();
+  return <a className="docs-link" href="/docs/quickstart" aria-label="Docs"
+    aria-current={active ? "page" : undefined} data-kiln-action="open-docs"
+    onClick={(event) => {
+      if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+      event.preventDefault();
+      navigate("/docs/quickstart");
+    }}><CircleHelp size={15} aria-hidden="true" /><span>Docs</span></a>;
+}
 export function Brand() {
   return (
     <div className="brand-lockup">
@@ -56,23 +62,22 @@ export function InstrumentBar({
   const views = useResource<Row[]>(base && base + "/views");
   const provider = useResource<Row>(base && base + "/settings/ai");
   const deployment = useResource<Row>("/health");
-  const [activeRuns, setActiveRuns] = useState<number | null>(null);
+  const [runCounts, setRunCounts] = useState<{active: number; total: number} | null>(null);
   const [dialog, setDialog] = useState<"commands" | "mcp" | null>(null);
   useEffect(() => {
     let live = true,
       fetching = false;
-    setActiveRuns(null);
+    setRunCounts(null);
     async function poll() {
       if (!base || fetching || document.hidden) return;
       fetching = true;
       try {
         const runs = await api<Row[]>(base + "/runs");
         if (live)
-          setActiveRuns(
-            runs.filter((r) => ["queued", "running"].includes(r.status)).length,
-          );
+          setRunCounts({ active: runs.filter((r) => ["queued", "running"].includes(r.status)).length,
+            total: runs.length });
       } catch {
-        if (live) setActiveRuns(null);
+        if (live) setRunCounts(null);
       } finally {
         fetching = false;
       }
@@ -101,7 +106,7 @@ export function InstrumentBar({
     ontology.data?.object_types.length,
     workflows.data?.length,
     views.data?.length,
-    activeRuns,
+    runCounts?.active,
   ];
   const entries: Entry[] = [
     ...stages.map((s) => ({
@@ -153,6 +158,8 @@ export function InstrumentBar({
           <Brand />
           <button
             className="workspace-trigger"
+            data-kiln-action="open-workspaces"
+            aria-label={active ? `Choose workspace, current ${active.name}` : "Choose workspace"}
             aria-haspopup="dialog"
             onClick={chooseWorkspace}
           >
@@ -165,6 +172,9 @@ export function InstrumentBar({
             <a
               key={s.url}
               href={s.url}
+              data-kiln-action="navigate-stage"
+              data-kiln-stage={s.id}
+              aria-label={s.name}
               className={s.url === path ? "active" : ""}
               aria-current={s.url === path ? "page" : undefined}
               onClick={(e) => {
@@ -182,7 +192,9 @@ export function InstrumentBar({
           ))}
         </nav>
         <div className="instrument-controls">
+          <DocsLink active={path === "/docs"} />
           <button
+            data-kiln-action="command-palette"
             aria-label="Command palette"
             title="Command palette (Ctrl+K)"
             disabled={!active}
@@ -192,6 +204,7 @@ export function InstrumentBar({
             <kbd>Ctrl K</kbd>
           </button>
           <button
+            data-kiln-action="mcp-connect"
             title="MCP Connect"
             aria-label="MCP Connect"
             disabled={!active}
@@ -201,6 +214,7 @@ export function InstrumentBar({
             <span>MCP Connect</span>
           </button>
           <button
+            data-kiln-action="ai-provider-settings"
             className="provider-toggle"
             aria-expanded={settings}
             disabled={!active}
@@ -218,12 +232,21 @@ export function InstrumentBar({
           </button>
           {(deployment.data?.mode === "cloud" ||
             import.meta.env.VITE_CLOUD_MODE === "true") && (
-            <a href="/account" className="account-link">
+            <a aria-label="Account" data-kiln-action="account" href="/account" className="account-link">
               Account <ArrowUpRight size={12} />
             </a>
           )}
         </div>
       </header>
+      {active && path !== "/docs" && <OnboardingChecklist
+        key={active.id}
+        workspaceId={active.id}
+        counts={datasets.data && ontology.data && views.data && runCounts ? {
+          datasets: datasets.data.length, types: ontology.data.object_types.length,
+          views: views.data.length, runs: runCounts.total,
+        } : null}
+        openMcp={() => setDialog("mcp")}
+      />}
       {dialog === "commands" && active && (
         <CommandPalette
           entries={entries}
@@ -274,6 +297,7 @@ function CommandPalette({
       <div className="palette-input">
         <Search size={17} />
         <input
+          data-kiln-action="edit-search-workspace"
           data-dialog-focus
           role="combobox"
           aria-expanded
@@ -319,6 +343,10 @@ function CommandPalette({
             type="button"
             tabIndex={-1}
             role="option"
+            aria-label={`${e.group}: ${e.label}`}
+            data-kiln-action="open-command-result"
+            data-kiln-entity="command-result"
+            data-kiln-id={e.id}
             aria-selected={i === index}
             id={"palette-" + i}
             key={e.to}

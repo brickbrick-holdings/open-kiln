@@ -12,7 +12,7 @@ Shared implementation boundary. Base `/api/v1`. JSON except file uploads. Identi
 ## Ingestion
 
 - `GET /workspaces/{w}/datasets` -> `Dataset[]`.
-- `POST /workspaces/{w}/ingest/file` multipart `file`, optional `name` -> Dataset.
+- `POST /workspaces/{w}/ingest/file` accepts one multipart `file` and optional `name`, `dataset_id`, `mode` and `primary_key`. `mode` defaults to `replace`. To combine multiple files, submit each with `append` and reuse the first response’s dataset ID. Upsert requires an explicit or existing primary key.
 - `POST /workspaces/{w}/ingest/rows` `{name,rows:Record[],primary_key?:string,mode?:"replace"|"append"|"upsert",dataset_id?:string}` -> Dataset.
 - `POST /workspaces/{w}/sources` SourceSpec -> Source with `{id,name,kind,config,last_sync_at?,last_error?,dataset_id?}`.
 - `GET /workspaces/{w}/sources` -> Source[].
@@ -45,6 +45,7 @@ ActionTypeSpec = `{name,object_type_id,kind:"update"|"webhook"|"workflow",config
 - `GET /workspaces/{w}/workflows` -> Workflow[].
 - `POST /workspaces/{w}/workflows` WorkflowSpec -> Workflow.
 - `PUT /workspaces/{w}/workflows/{id}` WorkflowSpec -> Workflow.
+- `GET /workspaces/{w}/workflows/{id}/export?format=python|yaml|json` downloads the saved workflow. JSON is the default. JSON and YAML include referenced schema metadata. The Python download runs locally against CSV or Parquet.
 - `POST /workspaces/{w}/workflows/compile` `{prompt,dataset_id}` -> WorkflowSpec. Real selected LLM; fail visibly if unavailable. Compiles inspectable IR, never auto-runs.
 - `POST /workspaces/{w}/workflows/{id}/run` `{}` -> HTTP 202 with run_id. Poll GET /workspaces/{w}/runs/{run_id}. Use ?sync=true for the blocking compatibility response.
 - `POST /workspaces/{w}/workflows/preview` WorkflowSpec -> `{steps:StepSnapshot[],rows:Record[]}`; no external side effects in preview, show errors requiring real execution.
@@ -58,16 +59,22 @@ Node = `{id,type,label,inputs:string[],config:Record}`. No inputs means source d
 
 | type | config |
 |---|---|
-| filter | `{column,operator:"eq"|"ne"|"gt"|"gte"|"lt"|"lte"|"contains"|"is_null",value}` |
-| join | `{dataset_id,left_on,right_on,how:"left"|"inner"}` |
-| aggregate | `{group_by:string[],aggregations:{column,op:"sum"|"count"|"avg"|"min"|"max",as:string}[]}` |
+| filter | `{column,operator,value}` with `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `contains` or `is_null` |
+| join | `{dataset_id,left_on,right_on,how}` with `left` or `inner` |
+| aggregate | `{group_by:string[],aggregations:{column,op,as:string}[]}` with `sum`, `count`, `avg`, `min` or `max` |
 | formula | `{column,expression}` restricted arithmetic/comparison/boolean grammar; no eval/SQL injection |
 | regex | `{source_column,pattern,output_column,group?:number}` |
-| http | `{url,method:"GET"|"POST",output_column,body_columns?:string[]}` |
+| deduplicate | `{key_columns:string[],keep?,latest_by_column?:string,quarantine_dataset_name?:string}`. `keep` accepts `first` (default), `last` or `latest_by_column`. The latter requires an ordering column. |
+| write_dataset | `{dataset_name:string,mode?,primary_key?:string}`. Use `replace` (default), `append` or `upsert`. Upsert requires an explicit or existing primary key. |
+| http | `{url,method,output_column,body_columns?:string[]}` with `GET` or `POST` |
 | write_ontology | `{object_type_id}` |
 | ai_extract | `{source_column,prompt,output_schema:JSONSchema}` |
 | ai_classify | `{source_column,prompt,labels:string[],threshold:number}` outputs classification/confidence/needs_review |
 | ai_enrich | `{source_column,prompt,output_schema:JSONSchema,context_type_id?:string,context_property?:string}` |
+
+Deduplication compares each scalar key using the same text representation as dataset primary keys. For example, `1` and `"1"` identify the same business key. Survivors retain their source order. A configured quarantine dataset contains the rejected records from the latest run, including duplicate, blank, missing and nonscalar keys. Inspect `_quarantine_reason` for the cause. If a source already has that column, the engine appends underscores to the new reason column until its name is unique.
+
+Dataset writes resolve names inside the workflow workspace. Each materializing step records its target dataset and immutable revision in `datasets_written`. New rows retain upstream lineage and the writing run and node IDs. Preview and default replay leave dataset revisions intact.
 
 A run has an ID, workspace, workflow version, input revision, step receipts and timestamps. Queue receipts use `queued`. The worker advances the run to `running`, then `succeeded`, `failed` or `cancelled`. Older successful receipts and successful blocking `?sync=true` responses use `completed`.
 
@@ -79,7 +86,7 @@ Each step records counts, duration, schema differences and immutable input/outpu
 - `POST /workspaces/{w}/views` `{name,object_type_id,kind:"table"|"board"|"review",config:Record}` -> View with id.
 - `GET /workspaces/{w}/views/{id}/rows` -> `{rows:Record[],total:number}`. config `{group_by?,review_column?,filters?}`.
 - `GET /settings/ai` -> `{provider,base_url,model,api_key_configured:boolean}` (no key value).
-- `PUT /settings/ai` `{provider:"local"|"openai"|"anthropic"|"gemini",base_url,model,api_key?:string}` -> redacted settings. Never persist/display keys in workspace exports.
+- `PUT /settings/ai` accepts `{provider,base_url,model,api_key?:string}` and returns redacted settings. Supported providers are `local`, `openai`, `anthropic`, `gemini`, `deepseek` and `openrouter`. Workspace exports omit stored provider keys.
 
 ## Verification and ownership
 

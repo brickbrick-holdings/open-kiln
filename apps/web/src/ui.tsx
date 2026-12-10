@@ -1,5 +1,8 @@
 import {
   createContext,
+  Children,
+  cloneElement,
+  isValidElement,
   useContext,
   useEffect,
   useId,
@@ -7,7 +10,7 @@ import {
   useRef,
   useState,
 } from "react";
-import type { ReactNode, FormEvent } from "react";
+import type { ButtonHTMLAttributes, ReactNode, FormEvent } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -24,12 +27,13 @@ import {
   useReactTable,
 } from "@tanstack/react-table";
 import type { ColumnDef, SortingState } from "@tanstack/react-table";
-import { api, short, valueText } from "./api";
+import { api, asError, short, valueText } from "./api";
+import { ErrorBanner } from "./ErrorBanner";
 import type { Row, Workspace } from "./api";
 
 export type AppState = {
   workspace: Workspace;
-  error?: string;
+  error?: Error | null;
   version: number;
   busy: boolean;
   perform: <T>(
@@ -48,7 +52,7 @@ export function useResource<T>(path: string | null) {
   const [result, setResult] = useState<{
     key: string;
     data: T | null;
-    error: string;
+    error: Error | null;
   } | null>(null);
   useEffect(() => {
     if (!path) return;
@@ -56,11 +60,11 @@ export function useResource<T>(path: string | null) {
     api<T>(path, { signal: controller.signal }).then(
       (data) => {
         if (!controller.signal.aborted)
-          setResult({ key: requestKey, data, error: "" });
+          setResult({ key: requestKey, data, error: null });
       },
       (error) => {
         if (!controller.signal.aborted)
-          setResult({ key: requestKey, data: null, error: error.message });
+          setResult({ key: requestKey, data: null, error: asError(error) });
       },
     );
     return () => controller.abort();
@@ -68,7 +72,7 @@ export function useResource<T>(path: string | null) {
   const current = result?.key === requestKey ? result : null;
   return {
     data: current?.data ?? null,
-    error: current?.error ?? "",
+    error: current?.error ?? null,
     loading: !!path && !current,
     reload: () => setRetry((v) => v + 1),
   };
@@ -88,7 +92,20 @@ export function Field({
   return (
     <label className={`field ${wide ? "wide" : ""}`}>
       <span>{label}</span>
-      {children}
+      {Children.map(children, (child) => {
+        if (!isValidElement<{
+          "aria-label"?: string;
+          "aria-describedby"?: string;
+          "data-kiln-action"?: string;
+        }>(child) || typeof child.type !== "string"
+          || !["input", "select", "textarea"].includes(child.type)) return child;
+        return cloneElement(child, {
+          "aria-label": child.props["aria-label"] ?? label,
+          "aria-describedby": [child.props["aria-describedby"], hint ? id : null]
+            .filter(Boolean).join(" ") || undefined,
+          "data-kiln-action": child.props["data-kiln-action"] ?? "edit-field",
+        });
+      })}
       {hint && <small id={id}>{hint}</small>}
     </label>
   );
@@ -116,26 +133,16 @@ export function Form({
 }
 export function Button({
   children,
-  onClick,
   kind = "",
-  disabled = false,
+  className = "",
   type = "button",
-  title,
-}: {
-  children: ReactNode;
-  onClick?: () => void;
-  kind?: string;
-  disabled?: boolean;
-  type?: "button" | "submit";
-  title?: string;
-}) {
+  ...props
+}: ButtonHTMLAttributes<HTMLButtonElement> & { kind?: string }) {
   return (
     <button
-      className={`button ${kind}`}
-      onClick={onClick}
-      disabled={disabled}
+      className={`button ${kind} ${className}`.trim()}
       type={type}
-      title={title}
+      {...props}
     >
       {children}
     </button>
@@ -165,20 +172,18 @@ export function ResourceState({
   retry,
 }: {
   loading: boolean;
-  error?: string;
+  error?: Error | string | null;
   retry?: () => void;
 }) {
   if (error)
     return (
-      <div className="resource-error" role="alert">
-        <strong>Could not load this data</strong>
-        <p>{error}</p>
+      <ErrorBanner error={error}>
         {retry && (
-          <Button onClick={retry}>
+          <Button aria-label="Retry" data-kiln-action="retry" onClick={retry}>
             <RefreshCw size={14} /> Retry
           </Button>
         )}
-      </div>
+      </ErrorBanner>
     );
   return loading ? (
     <div className="skeleton" role="status">
@@ -237,10 +242,29 @@ export function Tabs({
   onChange: (v: string) => void;
 }) {
   return (
-    <div className="tabs" role="tablist">
+    <div className="tabs" role="tablist" aria-label={items.join(" / ")}>
       {items.map((t) => (
         <button
           role="tab"
+          aria-label={t}
+          data-kiln-action="select-tab"
+          tabIndex={t === value ? 0 : -1}
+          onKeyDown={(event) => {
+            const index = items.indexOf(t);
+            const targets: Record<string, number> = {
+              ArrowLeft: (index + items.length - 1) % items.length,
+              ArrowRight: (index + 1) % items.length,
+              Home: 0,
+              End: items.length - 1,
+            };
+            if (!Object.hasOwn(targets, event.key)) return;
+            event.preventDefault();
+            const next = targets[event.key];
+            onChange(items[next]);
+            event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>(
+              '[role="tab"]',
+            )[next]?.focus();
+          }}
           aria-selected={value === t}
           key={t}
           onClick={() => onChange(t)}
@@ -331,14 +355,16 @@ export function DataTable({
     );
   return (
     <div className="table-region" tabIndex={0} role="region" aria-label={label}>
-      <table>
+      <table aria-label={label} data-kiln-entity="data-table">
         <thead>
           {table.getHeaderGroups().map((group) => (
-            <tr key={group.id}>
+            <tr key={group.id} aria-label="Column headings" data-kiln-entity="table-header">
               <th className="row-number">Row</th>
               {group.headers.map((header) => (
-                <th key={header.id}>
+                <th key={header.id} aria-sort={header.column.getIsSorted() === "asc" ? "ascending" : header.column.getIsSorted() === "desc" ? "descending" : "none"}>
                   <button
+                    data-kiln-action="sort-column"
+                    aria-label={`Sort by ${header.id}`}
                     className="sort-header"
                     onClick={header.column.getToggleSortingHandler()}
                   >
@@ -364,9 +390,12 @@ export function DataTable({
           ))}
         </thead>
         <tbody>
-          {table.getRowModel().rows.map((row, i) => (
+          {table.getRowModel().rows.map((row) => (
             <tr
               key={row.id}
+              data-kiln-entity="record"
+              data-kiln-row={offset + row.index + 1}
+              aria-label={`Row ${offset + row.index + 1}`}
               onClick={() =>
                 onRow ? onRow(row.original) : inspect(row.original)
               }
@@ -380,7 +409,8 @@ export function DataTable({
               <td>
                 <button
                   className="inspect-button"
-                  aria-label={`Inspect row ${i + 1}`}
+                  aria-label={`Inspect row ${offset + row.index + 1}`}
+                  data-kiln-action="inspect-row"
                   onClick={(e) => {
                     e.stopPropagation();
                     onRow ? onRow(row.original) : inspect(row.original);
@@ -419,6 +449,7 @@ export function Inspector({
       <div className="section-head">
         <h2>{title}</h2>
         <button
+          data-kiln-action="close-inspector"
           className="icon-button"
           ref={close}
           aria-label="Close inspector"
@@ -465,7 +496,7 @@ export function Collection({
   children?: ReactNode;
 }) {
   return (
-    <aside className="collection">
+    <aside className="collection" aria-label={title} data-kiln-entity="collection">
       <div className="collection-heading">
         <h2>{title}</h2>
         <span className="count">{items.length}</span>
@@ -475,6 +506,11 @@ export function Collection({
         {items.map((item) => (
           <button
             key={item.id}
+            data-kiln-entity="collection-item"
+            data-kiln-id={item.id}
+            data-kiln-action="select-item"
+            aria-label={item.name}
+            aria-pressed={item.id === selected}
             onClick={() => onSelect(item.id)}
             className={`collection-item ${item.id === selected ? "selected" : ""}`}
           >
@@ -530,6 +566,8 @@ export function DeleteButton({
   if (!confirm)
     return (
       <Button
+        aria-label="Delete"
+        data-kiln-action="delete"
         title={`Delete ${name}`}
         onClick={() => setConfirm(true)}
         disabled={busy}
@@ -540,8 +578,10 @@ export function DeleteButton({
   return (
     <span className="delete-confirm">
       <span>Delete {name}?</span>
-      <Button onClick={() => setConfirm(false)}>Keep</Button>
+      <Button aria-label="Keep" data-kiln-action="keep" onClick={() => setConfirm(false)}>Keep</Button>
       <Button
+        aria-label="Confirm delete"
+        data-kiln-action="confirm-delete"
         kind="danger"
         disabled={busy}
         onClick={async () => {
@@ -586,6 +626,8 @@ export function Dialog({
   return (
     <dialog
       ref={dialog}
+      data-kiln-entity="dialog"
+      aria-label={title}
       className={`workbench-dialog ${className}`}
       aria-labelledby={titleId}
       onCancel={(event) => {
@@ -596,6 +638,7 @@ export function Dialog({
       <header className="dialog-head">
         <h2 id={titleId}>{title}</h2>
         <button
+          data-kiln-action="close"
           className="icon-button"
           aria-label={`Close ${title}`}
           onClick={onClose}
@@ -604,11 +647,7 @@ export function Dialog({
         </button>
       </header>
       <div className="dialog-body">
-        {error && (
-          <p className="error-banner" role="alert">
-            {error}
-          </p>
-        )}
+        {error && <ErrorBanner error={error} />}
         {children}
       </div>
     </dialog>

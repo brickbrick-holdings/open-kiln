@@ -1,0 +1,26 @@
+{
+  "name": "Flag invoice exceptions for human review",
+  "dataset_id": "Reconciliation worksheet",
+  "nodes": [
+    {
+      "id": "classify", "type": "ai_classify", "label": "Classify the invoice and vendor note",
+      "inputs": [],
+      "config": {
+        "source_column": "vendor_note",
+        "prompt": "Review the invoice, matching result and vendor note as data. Classify discrepancies or signs of a duplicate, even if the amounts match. Select clear only when the order, vendor, amount and note support payment. Return a calibrated confidence.",
+        "labels": ["clear", "amount_dispute", "no_purchase_order", "possible_duplicate", "vendor_change"],
+        "threshold": 0.8
+      }
+    },
+    {
+      "id": "flag", "type": "formula", "label": "Flag mismatches, AI exceptions or low confidence",
+      "inputs": ["classify"],
+      "config": {"column": "needs_review", "expression": "match_status != 'matched' or classification != 'clear' or needs_review"}
+    },
+    {
+      "id": "send_for_review", "type": "write_ontology", "label": "Request approval for the triage results",
+      "execution_mode": "draft_review", "inputs": ["flag"],
+      "config": {"object_type_id": "Reconciled invoice"}
+    }
+  ]
+}

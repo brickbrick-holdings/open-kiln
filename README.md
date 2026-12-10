@@ -4,6 +4,10 @@ BrickBrick's local operational data workbench. Import source data, map typed obj
 
 React 19 + TypeScript + Vite; Python 3.13 + FastAPI + DuckDB + SQLite; Tauri v2 for the desktop shell. [Apache-2.0](LICENSE).
 
+Open **Docs** in the workbench for the built-in wiki. The engine serves public Markdown at `/llms.txt`, `/llms-full.txt` and `/docs/{slug}.md`. Authenticated clients can read a workspace's schema and workflow inventory at `/api/v1/workspaces/{workspace_id}/context.md`.
+
+Start with the [quickstart](docs/wiki/quickstart.md), [Bronze to Silver walkthrough](docs/wiki/bronze-to-silver.md) or [workflow export guide](docs/wiki/export.md). The [example projects](examples/README.md) load fictional agency, supply-chain and invoice reconciliation workspaces through the engine API.
+
 ## Run from source
 
 Install Python 3.13, Node 24 and the pnpm version in `package.json`. From this repository:

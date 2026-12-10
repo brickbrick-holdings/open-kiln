@@ -86,6 +86,17 @@ class Store:
             db.execute('INSERT OR REPLACE INTO records VALUES(?,?,?,?)', (kind, item['id'], workspace, dumps(item)))
         return item
 
+    def put_many(self, entries, workspace):
+        """Publish related metadata together after the immutable data has been written."""
+        if type(self).put is not Store.put:
+            # Embedded stores may implement their own authorization/metadata hooks in put.
+            for kind, item in entries:
+                self.put(kind, item, workspace)
+            return
+        with self.lock, self.db() as db:
+            db.executemany('INSERT OR REPLACE INTO records VALUES(?,?,?,?)',
+                           [(kind, item['id'], workspace, dumps(item)) for kind, item in entries])
+
     def get(self, kind, ident, workspace=None):
         with self.db() as db:
             row = db.execute('SELECT workspace,data FROM records WHERE kind=? AND id=?', (kind, ident)).fetchone()
